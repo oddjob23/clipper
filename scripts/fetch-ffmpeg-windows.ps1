@@ -1,0 +1,70 @@
+param(
+    [switch]$Force
+)
+
+$ErrorActionPreference = 'Stop'
+
+$RepoRoot = Split-Path -Parent $PSScriptRoot
+$BinDir = Join-Path $RepoRoot 'src-tauri\bin'
+$FfmpegDest = Join-Path $BinDir 'ffmpeg.exe'
+$FfprobeDest = Join-Path $BinDir 'ffprobe.exe'
+$DownloadUrl = 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip'
+
+if (-not (Test-Path $BinDir)) {
+    New-Item -ItemType Directory -Path $BinDir -Force | Out-Null
+}
+
+if (-not $Force -and (Test-Path $FfmpegDest) -and (Test-Path $FfprobeDest)) {
+    Write-Host "ffmpeg.exe and ffprobe.exe already present in $BinDir (pass -Force to re-download)."
+    exit 0
+}
+
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+$TempZip = Join-Path ([System.IO.Path]::GetTempPath()) ("ffmpeg-release-essentials-" + [Guid]::NewGuid().ToString('N') + ".zip")
+
+try {
+    Write-Host "Downloading static Windows x64 FFmpeg essentials from $DownloadUrl ..."
+    Invoke-WebRequest -Uri $DownloadUrl -OutFile $TempZip -UseBasicParsing
+
+    Write-Host "Extracting ONLY ffmpeg.exe and ffprobe.exe into $BinDir ..."
+    $Archive = [System.IO.Compression.ZipFile]::OpenRead($TempZip)
+    try {
+        $Targets = @('ffmpeg.exe', 'ffprobe.exe')
+        $Found = @{}
+
+        foreach ($Entry in $Archive.Entries) {
+            if ([string]::IsNullOrEmpty($Entry.Name)) {
+                continue
+            }
+            if ($Targets -contains $Entry.Name) {
+                $DestPath = Join-Path $BinDir $Entry.Name
+                [System.IO.Compression.ZipFileExtensions]::ExtractToFile($Entry, $DestPath, $true)
+                $Found[$Entry.Name] = $DestPath
+                Write-Host "Extracted $($Entry.FullName) -> $DestPath"
+            }
+        }
+
+        foreach ($Target in $Targets) {
+            if (-not $Found.ContainsKey($Target)) {
+                throw "Archive did not contain expected binary: $Target"
+            }
+        }
+    }
+    finally {
+        $Archive.Dispose()
+    }
+
+    if ((Get-Item $FfmpegDest).Length -le 0 -or (Get-Item $FfprobeDest).Length -le 0) {
+        throw "Extracted FFmpeg binaries are empty."
+    }
+
+    $VersionLine = & $FfmpegDest -version | Select-Object -First 1
+    Write-Host "Verified FFmpeg: $VersionLine"
+}
+finally {
+    if (Test-Path $TempZip) {
+        Remove-Item $TempZip -Force -ErrorAction SilentlyContinue
+    }
+}
