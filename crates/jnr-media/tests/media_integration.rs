@@ -1,0 +1,310 @@
+use std::path::Path;
+
+use jnr_media::{
+    EditedShortExtractor, FfmpegSidecar, MediaRenderer, RenderShortOptions,
+    SyntheticFixtureGenerator, VisionAnalyzer,
+};
+use jnr_types::PlayTag;
+use tempfile::tempdir;
+
+async fn ffprobe_codecs(sidecar: &FfmpegSidecar, path: &Path) -> (String, String, u32) {
+    let out = FfmpegSidecar::new_command(sidecar.ffprobe_path())
+        .args([
+            "-v",
+            "error",
+            "-print_format",
+            "json",
+            "-show_streams",
+        ])
+        .arg(path)
+        .output()
+        .await
+        .expect("ffprobe failed");
+    assert!(out.status.success(), "ffprobe exited non-zero");
+
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("valid json");
+    let streams = json["streams"].as_array().expect("streams array");
+
+    let video_codec = streams
+        .iter()
+        .find(|s| s["codec_type"] == "video")
+        .and_then(|s| s["codec_name"].as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let audio_stream = streams
+        .iter()
+        .find(|s| s["codec_type"] == "audio")
+        .expect("expected audio stream");
+    let audio_codec = audio_stream["codec_name"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+    let channels = audio_stream["channels"].as_u64().unwrap_or(0) as u32;
+
+    (video_codec, audio_codec, channels)
+}
+
+#[tokio::test]
+async fn end_to_end_media_vision_render_montage_and_recovery() {
+    let sidecar = FfmpegSidecar::discover(None).expect("ffmpeg and ffprobe must be discoverable");
+    let encoder_first = sidecar.detect_best_h264_encoder().await;
+    let encoder_cached = sidecar.detect_best_h264_encoder().await;
+    assert_eq!(encoder_first, encoder_cached);
+    assert!(!encoder_first.is_empty());
+
+    let dir = tempdir().expect("create tempdir");
+    let root = dir.path();
+
+    // 1. Generate synthetic 22s match fixture + 40s serene sniper theme WAV.
+    let match_mp4 = root.join("synthetic_match.mp4");
+    let theme_wav = root.join("serene_sniper_theme.wav");
+
+    SyntheticFixtureGenerator::generate_jhin_match_fixture(&sidecar, &match_mp4)
+        .await
+        .expect("generate match fixture");
+    SyntheticFixtureGenerator::generate_serene_sniper_theme(&sidecar, &theme_wav)
+        .await
+        .expect("generate serene sniper theme");
+
+    let match_info = sidecar.probe_media(&match_mp4).await.expect("probe match");
+    assert_eq!(match_info.width, 1920);
+    assert_eq!(match_info.height, 1080);
+    assert!((match_info.fps - 60.0).abs() < 1.0);
+    assert!((match_info.duration_sec - 22.0).abs() < 0.5);
+    assert!(match_info.has_audio);
+
+    let wav_info = sidecar.probe_media(&theme_wav).await.expect("probe wav");
+    assert!(wav_info.has_audio);
+    assert!((wav_info.duration_sec - 40.0).abs() < 0.5);
+
+    // 2. Extract 1v1 slice (t=3..11s) and Curtain Call slice (t=13..20s) + thumbnail.
+    let duel_slice = root.join("slice_1v1.mp4");
+    let ult_slice = root.join("slice_ult.mp4");
+    let thumb_png = root.join("thumb.png");
+
+    MediaRenderer::extract_raw_slice(&sidecar, &match_mp4, 3.0, 8.0, &duel_slice)
+        .await
+        .expect("extract 1v1 slice");
+    MediaRenderer::extract_raw_slice(&sidecar, &match_mp4, 13.0, 7.0, &ult_slice)
+        .await
+        .expect("extract ult slice");
+    MediaRenderer::extract_thumbnail(&sidecar, &ult_slice, 2.0, &thumb_png)
+        .await
+        .expect("extract thumbnail");
+    assert!(thumb_png.is_file());
+
+    // 3. Vision: Curtain Call detection.
+    let cc_duel = VisionAnalyzer::detect_curtain_call(&sidecar, &duel_slice)
+        .await
+        .expect("vision duel");
+    assert!(
+        !cc_duel.is_curtain_call,
+        "1v1 slice should NOT trigger Curtain Call, got {cc_duel:?}"
+    );
+
+    let cc_ult = VisionAnalyzer::detect_curtain_call(&sidecar, &ult_slice)
+        .await
+        .expect("vision ult");
+    assert!(
+        cc_ult.is_curtain_call,
+        "ult slice SHOULD trigger Curtain Call, got {cc_ult:?}"
+    );
+    assert!(cc_ult.confidence > 0.3);
+    assert!(cc_ult.channel_start_sec.is_some());
+
+    // 4. Vision: Jhin HP bar pan keyframes on 1v1 slice.
+    let pan_kfs = VisionAnalyzer::compute_jhin_pan_keyframes(&sidecar, &duel_slice)
+        .await
+        .expect("compute pan keyframes");
+    assert_eq!(pan_kfs.len(), 5);
+    let max_cx = pan_kfs
+        .iter()
+        .map(|k| k.center_x_norm)
+        .fold(0.0_f64, f64::max);
+    assert!(
+        max_cx > 0.58,
+        "expected rightward shift max center_x_norm > 0.58, got {pan_kfs:?}"
+    );
+
+    // 5. Render two 9:16 single Shorts (1v1 dynamic pan + Curtain Call centered).
+    let short_1v1 = root.join("short_1v1.mp4");
+    let short_ult = root.join("short_ult.mp4");
+
+    let dur_1v1 = MediaRenderer::render_single_short(
+        &sidecar,
+        &duel_slice,
+        &short_1v1,
+        &RenderShortOptions {
+            trim_start_sec: 0.0,
+            trim_end_sec: 0.0,
+            pan_keyframes: pan_kfs,
+            is_curtain_call: false,
+            watermark_enabled: true,
+            preserve_original_audio: false,
+            music_track_path: Some(theme_wav.clone()),
+            game_audio_volume: 0.65,
+            music_audio_volume: 0.45,
+        },
+    )
+    .await
+    .expect("render 1v1 short");
+    assert!((dur_1v1 - 8.0).abs() < 0.6);
+
+    let short_1v1_info = sidecar.probe_media(&short_1v1).await.expect("probe 1v1 short");
+    assert_eq!(short_1v1_info.width, 1080);
+    assert_eq!(short_1v1_info.height, 1920);
+    assert!((short_1v1_info.fps - 60.0).abs() < 1.0);
+    assert!(short_1v1_info.has_audio);
+    let (vcodec, acodec, channels) = ffprobe_codecs(&sidecar, &short_1v1).await;
+    assert_eq!(vcodec, "h264");
+    assert_eq!(acodec, "aac");
+    assert_eq!(channels, 2);
+
+    let dur_ult = MediaRenderer::render_single_short(
+        &sidecar,
+        &ult_slice,
+        &short_ult,
+        &RenderShortOptions {
+            trim_start_sec: 0.0,
+            trim_end_sec: 0.0,
+            pan_keyframes: Vec::new(),
+            is_curtain_call: true,
+            watermark_enabled: true,
+            preserve_original_audio: true,
+            music_track_path: None,
+            game_audio_volume: 0.65,
+            music_audio_volume: 0.45,
+        },
+    )
+    .await
+    .expect("render ult short");
+    assert!((dur_ult - 7.0).abs() < 0.6);
+
+    // Verify metadata generator.
+    let (title, hashtags) =
+        MediaRenderer::generate_jnr_metadata(&[PlayTag::CurtainCall], Some("Lux"), Some(20));
+    assert!(title.contains("@jnrgames1"));
+    assert!(title.contains("Pt. 20"));
+    assert!(hashtags.contains("#jnrgames1"));
+
+    // 6. Render 2-clip Sniper Montage (1080x1920, H.264, AAC stereo).
+    let montage_mp4 = root.join("sniper_montage_pt20.mp4");
+    let montage_dur = MediaRenderer::render_sniper_montage(
+        &sidecar,
+        &[short_1v1.clone(), short_ult.clone()],
+        Some(&theme_wav),
+        &montage_mp4,
+        0.65,
+        0.45,
+        true,
+    )
+    .await
+    .expect("render sniper montage");
+    assert!((montage_dur - 15.0).abs() < 0.8);
+
+    let montage_info = sidecar.probe_media(&montage_mp4).await.expect("probe montage");
+    assert_eq!(montage_info.width, 1080);
+    assert_eq!(montage_info.height, 1920);
+    assert!(montage_info.has_audio);
+    let (mv, ma, mc) = ffprobe_codecs(&sidecar, &montage_mp4).await;
+    assert_eq!(mv, "h264");
+    assert_eq!(ma, "aac");
+    assert_eq!(mc, 2);
+
+    // 7. Round-trip Fried-HDD Recovery test on the 2-clip 9:16 blurred-letterbox Sniper Montage.
+    let recovery_dir = root.join("recovered");
+    let batch = EditedShortExtractor::recover_clips_from_edited_short(
+        &sidecar,
+        &montage_mp4,
+        &recovery_dir,
+        true,
+    )
+    .await
+    .expect("recover clips from montage");
+
+    assert!(
+        batch.crop_y >= 260 && batch.crop_y <= 400,
+        "expected detected crop_y to strip top blur band (~346), got {}",
+        batch.crop_y
+    );
+    assert!(
+        batch.crop_h >= 1150 && batch.crop_h <= 1320,
+        "expected detected sharp center crop_h (~1228), got {}",
+        batch.crop_h
+    );
+    assert_eq!(
+        batch.segments.len(),
+        2,
+        "expected montage to split back into 2 sharp clips, got {:?}",
+        batch.segments
+    );
+
+    assert!(batch.segments[0].tags.contains(&PlayTag::Recovered));
+    assert!(!batch.segments[0].is_curtain_call);
+    assert!(batch.segments[1].tags.contains(&PlayTag::Recovered));
+    assert!(batch.segments[1].is_curtain_call);
+    assert!(batch.segments[1].tags.contains(&PlayTag::CurtainCall));
+
+    for seg in &batch.segments {
+        assert!(seg.raw_crop_path.is_file());
+        assert!(seg.proxy_16x9_path.is_file());
+        let crop_info = sidecar.probe_media(&seg.raw_crop_path).await.unwrap();
+        assert_eq!(crop_info.width, 1080);
+        assert_eq!(crop_info.height, batch.crop_h);
+        let proxy_info = sidecar.probe_media(&seg.proxy_16x9_path).await.unwrap();
+        assert_eq!(proxy_info.width, 1920);
+        assert_eq!(proxy_info.height, 1080);
+    }
+
+    // 8. Verify silent video input + trim_start/trim_end synthesizes valid AAC stereo.
+    let silent_src = root.join("silent_src.mp4");
+    let status = FfmpegSidecar::new_command(sidecar.ffmpeg_path())
+        .args([
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=#1e2b3c:s=1280x720:r=30:d=5",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+        ])
+        .arg(&silent_src)
+        .status()
+        .await
+        .expect("create silent video");
+    assert!(status.success());
+
+    let trimmed_short = root.join("trimmed_silent_short.mp4");
+    let trimmed_dur = MediaRenderer::render_single_short(
+        &sidecar,
+        &silent_src,
+        &trimmed_short,
+        &RenderShortOptions {
+            trim_start_sec: 1.0,
+            trim_end_sec: 3.5,
+            pan_keyframes: Vec::new(),
+            is_curtain_call: false,
+            watermark_enabled: false,
+            preserve_original_audio: true,
+            music_track_path: None,
+            game_audio_volume: 0.65,
+            music_audio_volume: 0.45,
+        },
+    )
+    .await
+    .expect("render trimmed silent short");
+    assert!((trimmed_dur - 2.5).abs() < 0.4);
+    let (sv, sa, sc) = ffprobe_codecs(&sidecar, &trimmed_short).await;
+    assert_eq!(sv, "h264");
+    assert_eq!(sa, "aac");
+    assert_eq!(sc, 2);
+
+    // Uniform silent frame crop detection falls back to (240, 1230).
+    let (fb_y, fb_h) = EditedShortExtractor::detect_sharp_crop_bounds(&sidecar, &trimmed_short)
+        .await
+        .expect("fallback crop bounds");
+    assert_eq!((fb_y, fb_h), (240, 1230));
+}
