@@ -1,0 +1,725 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type {
+  AppSettings,
+  ClipFilter,
+  ClipRecord,
+  DashboardState,
+  DemoSimResult,
+  MontageRecord,
+  MontageRequest,
+  MusicTrack,
+  ObsStatus,
+  OverlayState,
+  RecoveredShortImportResult,
+} from "../types/contracts";
+
+declare global {
+  interface Window {
+    __TAURI_INTERNALS__?: unknown;
+  }
+}
+
+export function isTauriRuntime(): boolean {
+  return typeof window !== "undefined" && Boolean(window.__TAURI_INTERNALS__);
+}
+
+// ---------------------------------------------------------------------------
+// Standalone Browser Preview Mock Store (when window.__TAURI_INTERNALS__ is absent)
+// ---------------------------------------------------------------------------
+
+interface MockStore {
+  dashboard: DashboardState;
+  clips: ClipRecord[];
+  montages: MontageRecord[];
+  musicTracks: MusicTrack[];
+  listeners: Set<(eventName: string, payload: unknown) => void>;
+}
+
+const initialMockClips: ClipRecord[] = [
+  {
+    id: "clip-jhin-001",
+    match_id: "NA1_5190441201",
+    created_at: "2026-12-17T21:14:00Z",
+    tags: ["curtain_call", "solo1v1"],
+    enemy_champion: "Caitlyn",
+    kill_streak: 1,
+    min_hp_pct: 41,
+    raw_clip_path: "/Users/milos-dev/Movies/Clipper/raw/jhin_curtain_caitlyn.mp4",
+    rendered_short_path:
+      "/Users/milos-dev/Movies/Clipper/shorts/jhin_curtain_caitlyn_9x16.mp4",
+    rendered_media_url: null,
+    raw_media_url: null,
+    thumbnail_url: null,
+    duration_sec: 16.4,
+    trim_start_sec: 1.8,
+    trim_end_sec: 13.6,
+    pan_keyframes: [
+      { time_sec: 0, center_x_norm: 0.48 },
+      { time_sec: 6.2, center_x_norm: 0.62 },
+    ],
+    suggested_title: "4th Shot Curtain Call Snipe Through Fog vs Caitlyn 🎯",
+    suggested_hashtags: "#leagueoflegends #jhin #curtaincall #jnrgames1 #sniper",
+    used_in_short: false,
+    used_in_montage_id: null,
+    is_recovered_from_short: false,
+    preserve_original_audio: true,
+  },
+  {
+    id: "clip-jhin-002",
+    match_id: "NA1_5190441201",
+    created_at: "2026-12-17T21:22:30Z",
+    tags: ["curtain_call", "clutch_low_hp"],
+    enemy_champion: "Jinx",
+    kill_streak: 2,
+    min_hp_pct: 14,
+    raw_clip_path: "/Users/milos-dev/Movies/Clipper/raw/jhin_clutch_jinx.mp4",
+    rendered_short_path:
+      "/Users/milos-dev/Movies/Clipper/shorts/jhin_clutch_jinx_9x16.mp4",
+    rendered_media_url: null,
+    raw_media_url: null,
+    thumbnail_url: null,
+    duration_sec: 14.0,
+    trim_start_sec: 0.6,
+    trim_end_sec: 11.8,
+    pan_keyframes: [{ time_sec: 0, center_x_norm: 0.52 }],
+    suggested_title: "14% HP Blind Baron Pit Curtain Call Execute on Jinx!",
+    suggested_hashtags: "#jhin #leagueoflegends #clutch #botlane #jnrgames1",
+    used_in_short: false,
+    used_in_montage_id: null,
+    is_recovered_from_short: false,
+    preserve_original_audio: true,
+  },
+  {
+    id: "clip-jhin-003",
+    match_id: "NA1_5190438810",
+    created_at: "2026-12-17T20:41:10Z",
+    tags: ["multikill", "curtain_call"],
+    enemy_champion: "Lux",
+    kill_streak: 4,
+    min_hp_pct: 58,
+    raw_clip_path: "/Users/milos-dev/Movies/Clipper/raw/jhin_quadra_dragon.mp4",
+    rendered_short_path:
+      "/Users/milos-dev/Movies/Clipper/shorts/jhin_quadra_dragon_9x16.mp4",
+    rendered_media_url: null,
+    raw_media_url: null,
+    thumbnail_url: null,
+    duration_sec: 21.5,
+    trim_start_sec: 2.0,
+    trim_end_sec: 18.4,
+    pan_keyframes: [
+      { time_sec: 0, center_x_norm: 0.44 },
+      { time_sec: 8.5, center_x_norm: 0.58 },
+    ],
+    suggested_title: "Perfection — FOUR Kills at Elder Dragon Pit! 🎭",
+    suggested_hashtags: "#jhin #quadrakill #leagueoflegends #jnrgames1",
+    used_in_short: false,
+    used_in_montage_id: null,
+    is_recovered_from_short: false,
+    preserve_original_audio: true,
+  },
+  {
+    id: "clip-jhin-004",
+    match_id: "RECOVERED_PART_09",
+    created_at: "2026-12-16T19:05:00Z",
+    tags: ["recovered", "curtain_call"],
+    enemy_champion: "Ezreal",
+    kill_streak: 1,
+    min_hp_pct: 72,
+    raw_clip_path:
+      "/Users/milos-dev/Movies/Clipper/recovered/part09_seg02_ezreal.mp4",
+    rendered_short_path:
+      "/Users/milos-dev/Movies/Clipper/shorts/part09_seg02_ezreal_9x16.mp4",
+    rendered_media_url: null,
+    raw_media_url: null,
+    thumbnail_url: null,
+    duration_sec: 7.8,
+    trim_start_sec: 0.2,
+    trim_end_sec: 7.2,
+    pan_keyframes: [{ time_sec: 0, center_x_norm: 0.5 }],
+    suggested_title: "Recovered Snipe: Arcane Shift Predicted on 4th Shot",
+    suggested_hashtags: "#jhin #sniper #recovered #leagueoflegends #jnrgames1",
+    used_in_short: false,
+    used_in_montage_id: null,
+    is_recovered_from_short: true,
+    preserve_original_audio: false,
+  },
+  {
+    id: "clip-jhin-005",
+    match_id: "NA1_5190438810",
+    created_at: "2026-12-17T20:19:45Z",
+    tags: ["solo1v1", "clutch_low_hp"],
+    enemy_champion: "Thresh",
+    kill_streak: 1,
+    min_hp_pct: 18,
+    raw_clip_path: "/Users/milos-dev/Movies/Clipper/raw/jhin_galeforce_thresh.mp4",
+    rendered_short_path: null,
+    rendered_media_url: null,
+    raw_media_url: null,
+    thumbnail_url: null,
+    duration_sec: 12.2,
+    trim_start_sec: 1.0,
+    trim_end_sec: 10.5,
+    pan_keyframes: [{ time_sec: 0, center_x_norm: 0.5 }],
+    suggested_title: "Sidestep Hook into 4th Shot Flash Execute vs Thresh",
+    suggested_hashtags: "#jhin #1v1 #leagueoflegends #outplay #jnrgames1",
+    used_in_short: true,
+    used_in_montage_id: "montage-part-11",
+    is_recovered_from_short: false,
+    preserve_original_audio: true,
+  },
+];
+
+const initialMockTracks: MusicTrack[] = [
+  {
+    id: "track-virtuoso-phonk",
+    name: "Virtuoso Encore (Phonk Brass)",
+    file_path: "/Users/milos-dev/Movies/Clipper/music/virtuoso_encore.mp3",
+    media_url: null,
+    category: "Sniper Hype",
+    duration_sec: 94.0,
+    beat_drop_offset_sec: 6.4,
+  },
+  {
+    id: "track-fourth-requiem",
+    name: "4th Shot Requiem",
+    file_path: "/Users/milos-dev/Movies/Clipper/music/4th_shot_requiem.wav",
+    media_url: null,
+    category: "Dark Classical",
+    duration_sec: 118.5,
+    beat_drop_offset_sec: 8.2,
+  },
+  {
+    id: "track-curtain-nocturne",
+    name: "Curtain Call Nocturne",
+    file_path: "/Users/milos-dev/Movies/Clipper/music/curtain_nocturne.mp3",
+    media_url: null,
+    category: "Chill Trap",
+    duration_sec: 86.2,
+    beat_drop_offset_sec: 4.8,
+  },
+];
+
+const initialMockMontages: MontageRecord[] = [
+  {
+    id: "montage-part-11",
+    part_number: 11,
+    title: "Best SNIPER In LEAGUE! Part 11!🎯🎶",
+    hashtags: "#leagueoflegends #jhin #sniper #montage #jnrgames1",
+    clip_ids: ["clip-jhin-005"],
+    music_track_id: "track-virtuoso-phonk",
+    output_path: "/Users/milos-dev/Movies/Clipper/montages/sniper_part_11.mp4",
+    media_url: null,
+    duration_sec: 34.5,
+    created_at: "2026-12-16T23:10:00Z",
+  },
+];
+
+const mockStore: MockStore = {
+  dashboard: {
+    settings: {
+      obs_host: "127.0.0.1",
+      obs_port: 4455,
+      obs_password: null,
+      use_source_record: true,
+      source_record_filter_name: "Source Record",
+      riot_base_url: "https://127.0.0.1:2999",
+      overlay_port: 17444,
+      library_dir: "/Users/milos-dev/Movies/Clipper",
+      game_audio_volume: 0.78,
+      music_audio_volume: 0.42,
+      watermark_enabled: true,
+      flight_recorder_enabled: true,
+      next_sniper_part_number: 12,
+    },
+    overlay: {
+      in_active_match: true,
+      riot_connected: true,
+      obs_connected: false,
+      obs_recording: false,
+      active_champion: "Jhin",
+      session_wins: 3,
+      session_losses: 1,
+      current_kills: 8,
+      current_deaths: 1,
+      current_assists: 4,
+      curtain_call_snipes_today: 4,
+      show_minimap_cover: true,
+      queue_reel_urls: [],
+      last_alert: {
+        id: "alert-seed-4",
+        kind: "four",
+        label: "IV — FOUR!",
+        sublabel: "Curtain Call 4th Shot Execute",
+      },
+    },
+    overlay_url: "http://127.0.0.1:17444/overlay",
+    clips_count: initialMockClips.length,
+    montages_count: initialMockMontages.length,
+    ffmpeg_encoder: "h264_videotoolbox (Preview Mock)",
+    last_flight_log_path:
+      "/Users/milos-dev/Movies/Clipper/flights/match_na1_5190441201.jsonl",
+  },
+  clips: initialMockClips.map((c) => ({ ...c })),
+  montages: initialMockMontages.map((m) => ({ ...m })),
+  musicTracks: initialMockTracks.map((t) => ({ ...t })),
+  listeners: new Set(),
+};
+
+function emitMockEvent(eventName: string, payload: unknown) {
+  for (const listener of mockStore.listeners) {
+    listener(eventName, payload);
+  }
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function syncCounts() {
+  mockStore.dashboard.clips_count = mockStore.clips.length;
+  mockStore.dashboard.montages_count = mockStore.montages.length;
+}
+
+// ---------------------------------------------------------------------------
+// Public Typed Bridge API
+// ---------------------------------------------------------------------------
+
+export async function getDashboardState(): Promise<DashboardState> {
+  if (isTauriRuntime()) {
+    return invoke<DashboardState>("get_dashboard_state");
+  }
+  syncCounts();
+  return structuredClone(mockStore.dashboard);
+}
+
+export async function listClips(filter: ClipFilter): Promise<ClipRecord[]> {
+  if (isTauriRuntime()) {
+    return invoke<ClipRecord[]>("list_clips", { filter });
+  }
+  const champQuery = filter.enemy_champion?.trim().toLowerCase() ?? "";
+  return structuredClone(
+    mockStore.clips.filter((clip) => {
+      if (filter.tag && !clip.tags.includes(filter.tag)) return false;
+      if (filter.unused_only && clip.used_in_short) return false;
+      if (
+        champQuery &&
+        !(clip.enemy_champion ?? "").toLowerCase().includes(champQuery)
+      ) {
+        return false;
+      }
+      return true;
+    })
+  );
+}
+
+export async function retrimClip(
+  clipId: string,
+  trimStartSec: number,
+  trimEndSec: number
+): Promise<ClipRecord> {
+  if (isTauriRuntime()) {
+    return invoke<ClipRecord>("retrim_clip", {
+      clipId,
+      trimStartSec,
+      trimEndSec,
+    });
+  }
+  await delay(260);
+  const target = mockStore.clips.find((c) => c.id === clipId);
+  if (!target) {
+    throw new Error(`Clip ${clipId} not found`);
+  }
+  target.trim_start_sec = Number(trimStartSec.toFixed(1));
+  target.trim_end_sec = Number(trimEndSec.toFixed(1));
+  emitMockEvent("clip:updated", target);
+  return structuredClone(target);
+}
+
+export async function importEditedShorts(
+  paths: string[],
+  splitMontageCuts: boolean
+): Promise<RecoveredShortImportResult[]> {
+  if (isTauriRuntime()) {
+    const res = await invoke<
+      RecoveredShortImportResult[] | RecoveredShortImportResult
+    >("import_edited_shorts", { paths, splitMontageCuts });
+    return Array.isArray(res) ? res : [res];
+  }
+  await delay(420);
+  const cleanPaths = paths.map((p) => p.trim()).filter(Boolean);
+  const results: RecoveredShortImportResult[] = cleanPaths.map((src, idx) => {
+    const segCount = splitMontageCuts ? 2 : 1;
+    const imported: ClipRecord[] = Array.from({ length: segCount }, (_, s) => {
+      const id = `clip-rec-${Date.now()}-${idx}-${s}`;
+      const champs = ["Ashe", "Kai'Sa", "Miss Fortune", "Varus"];
+      const enemy = champs[(idx + s) % champs.length];
+      return {
+        id,
+        match_id: `RECOVERED_${idx + 1}`,
+        created_at: new Date().toISOString(),
+        tags: ["recovered", "curtain_call"],
+        enemy_champion: enemy,
+        kill_streak: 1,
+        min_hp_pct: 55,
+        raw_clip_path: src,
+        rendered_short_path: `${mockStore.dashboard.settings.library_dir}/recovered/${id}.mp4`,
+        rendered_media_url: null,
+        raw_media_url: null,
+        thumbnail_url: null,
+        duration_sec: 8.5,
+        trim_start_sec: 0.4,
+        trim_end_sec: 7.9,
+        pan_keyframes: [{ time_sec: 0, center_x_norm: 0.5 }],
+        suggested_title: `Recovered Sniper Shot #${s + 1} vs ${enemy} 🎯`,
+        suggested_hashtags: "#jhin #curtaincall #recovered #leagueoflegends #jnrgames1",
+        used_in_short: false,
+        used_in_montage_id: null,
+        is_recovered_from_short: true,
+        preserve_original_audio: false,
+      };
+    });
+    mockStore.clips.unshift(...imported);
+    return {
+      source_path: src,
+      detected_crop_y: 420,
+      detected_crop_h: 1080,
+      split_segments_count: segCount,
+      imported_clips: imported,
+    };
+  });
+  syncCounts();
+  emitMockEvent("dashboard:updated", mockStore.dashboard);
+  return structuredClone(results);
+}
+
+export async function runDemoRecoverEditedMontage(): Promise<
+  RecoveredShortImportResult[]
+> {
+  if (isTauriRuntime()) {
+    const res = await invoke<
+      RecoveredShortImportResult[] | RecoveredShortImportResult
+    >("run_demo_recover_edited_montage");
+    return Array.isArray(res) ? res : [res];
+  }
+  await delay(480);
+  const enemies = ["Jinx", "Zeri", "Vayne", "Caitlyn"];
+  const imported: ClipRecord[] = enemies.map((enemy, idx) => ({
+    id: `clip-demo-rec-${Date.now()}-${idx}`,
+    match_id: "DEMO_EDITED_MONTAGE_08",
+    created_at: new Date().toISOString(),
+    tags: ["recovered", "curtain_call"],
+    enemy_champion: enemy,
+    kill_streak: idx === 3 ? 4 : 1,
+    min_hp_pct: 28 + idx * 14,
+    raw_clip_path: `/Users/milos-dev/Movies/Clipper/samples/edited_montage_part8.mp4`,
+    rendered_short_path: `/Users/milos-dev/Movies/Clipper/recovered/demo_seg_${idx + 1}.mp4`,
+    rendered_media_url: null,
+    raw_media_url: null,
+    thumbnail_url: null,
+    duration_sec: 7.4,
+    trim_start_sec: 0.2,
+    trim_end_sec: 7.0,
+    pan_keyframes: [{ time_sec: 0, center_x_norm: 0.5 }],
+    suggested_title: `Recovered Shot ${idx + 1}: Curtain Call vs ${enemy} 🎯`,
+    suggested_hashtags: "#jhin #sniper #leagueoflegends #jnrgames1",
+    used_in_short: false,
+    used_in_montage_id: null,
+    is_recovered_from_short: true,
+    preserve_original_audio: false,
+  }));
+  mockStore.clips.unshift(...imported);
+  syncCounts();
+  emitMockEvent("dashboard:updated", mockStore.dashboard);
+  return structuredClone([
+    {
+      source_path: "samples/edited_montage_part8.mp4",
+      detected_crop_y: 416,
+      detected_crop_h: 1088,
+      split_segments_count: imported.length,
+      imported_clips: imported,
+    },
+  ]);
+}
+
+export async function buildSniperMontage(
+  request: MontageRequest
+): Promise<MontageRecord> {
+  if (isTauriRuntime()) {
+    return invoke<MontageRecord>("build_sniper_montage", { request });
+  }
+  await delay(550);
+  const selectedClips = request.clip_ids
+    .map((id) => mockStore.clips.find((c) => c.id === id))
+    .filter((c): c is ClipRecord => Boolean(c));
+
+  const totalDuration = selectedClips.reduce(
+    (sum, c) => sum + Math.max(1, c.trim_end_sec - c.trim_start_sec),
+    0
+  );
+
+  const title =
+    request.custom_title?.trim() ||
+    `Best SNIPER In LEAGUE! Part ${request.part_number}!🎯🎶`;
+
+  const record: MontageRecord = {
+    id: `montage-part-${request.part_number}-${Date.now()}`,
+    part_number: request.part_number,
+    title,
+    hashtags: "#leagueoflegends #jhin #sniper #curtaincall #jnrgames1",
+    clip_ids: [...request.clip_ids],
+    music_track_id: request.music_track_id,
+    output_path: `${mockStore.dashboard.settings.library_dir}/montages/sniper_part_${request.part_number}.mp4`,
+    media_url: null,
+    duration_sec: Number(totalDuration.toFixed(1)),
+    created_at: new Date().toISOString(),
+  };
+
+  for (const clip of selectedClips) {
+    clip.used_in_short = true;
+    clip.used_in_montage_id = record.id;
+  }
+
+  mockStore.montages.unshift(record);
+  mockStore.dashboard.settings.next_sniper_part_number =
+    Math.max(
+      mockStore.dashboard.settings.next_sniper_part_number,
+      request.part_number
+    ) + 1;
+  syncCounts();
+  emitMockEvent("montage:rendered", record);
+  return structuredClone(record);
+}
+
+export async function listMontages(): Promise<MontageRecord[]> {
+  if (isTauriRuntime()) {
+    return invoke<MontageRecord[]>("list_montages");
+  }
+  return structuredClone(mockStore.montages);
+}
+
+export async function listMusicTracks(): Promise<MusicTrack[]> {
+  if (isTauriRuntime()) {
+    return invoke<MusicTrack[]>("list_music_tracks");
+  }
+  return structuredClone(mockStore.musicTracks);
+}
+
+export async function addMusicTrack(
+  name: string,
+  filePath: string,
+  category: string
+): Promise<MusicTrack> {
+  if (isTauriRuntime()) {
+    return invoke<MusicTrack>("add_music_track", { name, filePath, category });
+  }
+  await delay(220);
+  const track: MusicTrack = {
+    id: `track-${Date.now()}`,
+    name: name.trim(),
+    file_path: filePath.trim(),
+    media_url: null,
+    category: category.trim() || "Sniper Hype",
+    duration_sec: 92.0,
+    beat_drop_offset_sec: 5.5,
+  };
+  mockStore.musicTracks.push(track);
+  return structuredClone(track);
+}
+
+export async function updateSettings(
+  settings: AppSettings
+): Promise<AppSettings> {
+  if (isTauriRuntime()) {
+    return invoke<AppSettings>("update_settings", { settings });
+  }
+  await delay(200);
+  mockStore.dashboard.settings = structuredClone(settings);
+  mockStore.dashboard.overlay_url = `http://127.0.0.1:${settings.overlay_port}/overlay`;
+  emitMockEvent("dashboard:updated", mockStore.dashboard);
+  return structuredClone(mockStore.dashboard.settings);
+}
+
+export async function connectObs(): Promise<ObsStatus> {
+  if (isTauriRuntime()) {
+    return invoke<ObsStatus>("connect_obs");
+  }
+  await delay(300);
+  mockStore.dashboard.overlay.obs_connected = true;
+  mockStore.dashboard.overlay.obs_recording = true;
+  emitMockEvent("overlay:updated", mockStore.dashboard.overlay);
+  return {
+    connected: true,
+    obs_version: "31.0.1 (Preview)",
+    websocket_version: "5.5.4",
+    recording: true,
+    current_scene: "League Gameplay — Jhin",
+    message: `Connected to ws://${mockStore.dashboard.settings.obs_host}:${mockStore.dashboard.settings.obs_port}`,
+  };
+}
+
+export async function injectObsOverlay(
+  sceneName: string | null
+): Promise<ObsStatus> {
+  if (isTauriRuntime()) {
+    return invoke<ObsStatus>("inject_obs_overlay", { sceneName });
+  }
+  await delay(280);
+  mockStore.dashboard.overlay.obs_connected = true;
+  const scene = sceneName?.trim() || "League Gameplay — Jhin";
+  return {
+    connected: true,
+    obs_version: "31.0.1 (Preview)",
+    websocket_version: "5.5.4",
+    recording: mockStore.dashboard.overlay.obs_recording,
+    current_scene: scene,
+    message: `Injected Browser Source (${mockStore.dashboard.overlay_url}) into "${scene}"`,
+  };
+}
+
+export async function triggerTestOverlayAlert(
+  kind: string,
+  label: string,
+  sublabel: string
+): Promise<OverlayState> {
+  if (isTauriRuntime()) {
+    return invoke<OverlayState>("trigger_test_overlay_alert", {
+      kind,
+      label,
+      sublabel,
+    });
+  }
+  mockStore.dashboard.overlay.last_alert = {
+    id: `alert-${Date.now()}`,
+    kind,
+    label,
+    sublabel,
+  };
+  emitMockEvent("overlay:updated", mockStore.dashboard.overlay);
+  return structuredClone(mockStore.dashboard.overlay);
+}
+
+export async function setOverlayPreviewMode(
+  inActiveMatch: boolean,
+  showMinimapCover: boolean
+): Promise<OverlayState> {
+  if (isTauriRuntime()) {
+    return invoke<OverlayState>("set_overlay_preview_mode", {
+      inActiveMatch,
+      showMinimapCover,
+    });
+  }
+  mockStore.dashboard.overlay.in_active_match = inActiveMatch;
+  mockStore.dashboard.overlay.show_minimap_cover = showMinimapCover;
+  emitMockEvent("overlay:updated", mockStore.dashboard.overlay);
+  return structuredClone(mockStore.dashboard.overlay);
+}
+
+export async function runDemoMatchSimulation(): Promise<DemoSimResult> {
+  if (isTauriRuntime()) {
+    return invoke<DemoSimResult>("run_demo_match_simulation");
+  }
+  await delay(650);
+  const matchId = `NA1_SIM_${Math.floor(100000 + Math.random() * 899999)}`;
+  const newClip: ClipRecord = {
+    id: `clip-sim-${Date.now()}`,
+    match_id: matchId,
+    created_at: new Date().toISOString(),
+    tags: ["curtain_call", "clutch_low_hp"],
+    enemy_champion: "Draven",
+    kill_streak: 4,
+    min_hp_pct: 16,
+    raw_clip_path: `${mockStore.dashboard.settings.library_dir}/raw/${matchId}_curtain_call.mp4`,
+    rendered_short_path: `${mockStore.dashboard.settings.library_dir}/shorts/${matchId}_9x16.mp4`,
+    rendered_media_url: null,
+    raw_media_url: null,
+    thumbnail_url: null,
+    duration_sec: 15.2,
+    trim_start_sec: 1.4,
+    trim_end_sec: 13.8,
+    pan_keyframes: [{ time_sec: 0, center_x_norm: 0.54 }],
+    suggested_title: "FOUR! Simulated Jhin Curtain Call Execute vs Draven 🎯",
+    suggested_hashtags: "#jhin #curtaincall #leagueoflegends #jnrgames1",
+    used_in_short: false,
+    used_in_montage_id: null,
+    is_recovered_from_short: false,
+    preserve_original_audio: true,
+  };
+  mockStore.clips.unshift(newClip);
+  mockStore.dashboard.overlay.riot_connected = true;
+  mockStore.dashboard.overlay.in_active_match = true;
+  mockStore.dashboard.overlay.current_kills += 4;
+  mockStore.dashboard.overlay.curtain_call_snipes_today += 1;
+  mockStore.dashboard.overlay.session_wins += 1;
+  mockStore.dashboard.overlay.last_alert = {
+    id: `alert-sim-${Date.now()}`,
+    kind: "four",
+    label: "IV — FOUR!",
+    sublabel: "Curtain Call Quadra Execute (Simulated)",
+  };
+  const flightPath = `${mockStore.dashboard.settings.library_dir}/flights/${matchId}.jsonl`;
+  mockStore.dashboard.last_flight_log_path = flightPath;
+  syncCounts();
+  emitMockEvent("dashboard:updated", mockStore.dashboard);
+  return structuredClone({
+    match_id: matchId,
+    clips: [newClip],
+    flight_log_path: flightPath,
+    used_real_obs: false,
+  });
+}
+
+export async function replayFlightRecording(
+  jsonlPath: string
+): Promise<DemoSimResult> {
+  if (isTauriRuntime()) {
+    return invoke<DemoSimResult>("replay_flight_recording", { jsonlPath });
+  }
+  await delay(500);
+  mockStore.dashboard.last_flight_log_path = jsonlPath;
+  mockStore.dashboard.overlay.curtain_call_snipes_today += 1;
+  mockStore.dashboard.overlay.last_alert = {
+    id: `alert-replay-${Date.now()}`,
+    kind: "replay",
+    label: "FLIGHT REPLAY",
+    sublabel: `Replayed ${jsonlPath.split("/").pop() ?? "session.jsonl"}`,
+  };
+  emitMockEvent("dashboard:updated", mockStore.dashboard);
+  return {
+    match_id: "REPLAY_JSONL",
+    clips: [],
+    flight_log_path: jsonlPath,
+    used_real_obs: false,
+  };
+}
+
+export async function subscribeToStudioEvents(
+  onUpdate: (eventName: string, payload: unknown) => void
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    mockStore.listeners.add(onUpdate);
+    return () => {
+      mockStore.listeners.delete(onUpdate);
+    };
+  }
+
+  const eventNames = [
+    "dashboard:updated",
+    "overlay:updated",
+    "clip:created",
+    "clip:updated",
+    "montage:rendered",
+  ];
+  const unlisteners = await Promise.all(
+    eventNames.map((name) =>
+      listen(name, (event) => {
+        onUpdate(name, event.payload);
+      })
+    )
+  );
+  return () => {
+    for (const unlisten of unlisteners) {
+      unlisten();
+    }
+  };
+}

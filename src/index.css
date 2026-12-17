@@ -1,1 +1,193 @@
 @import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --bg-obsidian: #0b0c10;
+  --bg-elevated: #13151c;
+  --bg-surface: #191c26;
+  --accent-brass: #d4af37;
+  --accent-brass-soft: rgba(212, 175, 55, 0.16);
+  --accent-crimson: #c83e4d;
+  --accent-crimson-soft: rgba(200, 62, 77, 0.18);
+  --media-outline: rgba(255, 255, 255, 0.1);
+}
+
+html,
+body {
+  background-color: var(--bg-obsidian);
+  color: #f4f4f5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Layered dark surface depth instead of flat borders */
+.virtuoso-panel {
+  background-color: var(--bg-elevated);
+  box-shadow:
+    0 1px 0 0 rgba(255, 255, 255, 0.06) inset,
+    0 10px 30px -10px rgba(0, 0, 0, 0.72),
+    0 2px 8px -2px rgba(0, 0, 0, 0.55);
+}
+
+.virtuoso-subpanel {
+  background-color: var(--bg-surface);
+  box-shadow:
+    0 1px 0 0 rgba(255, 255, 255, 0.05) inset,
+    0 4px 14px -4px rgba(0, 0, 0, 0.6);
+}
+
+.media-frame {
+  outline: 1px solid var(--media-outline);
+  outline-offset: -1px;
+  box-shadow:
+    0 18px 40px -16px rgba(0, 0, 0, 0.85),
+    0 4px 12px -2px rgba(0, 0, 0, 0.65);
+}
+
+/* Explicit focus-visible outlines (>= 3:1 contrast against #0B0C10 / #13151C) */
+:where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent-brass);
+  outline-offset: 3px;
+}
+
+/* Semantic tab underline indicator (never color alone) */
+.studio-tab {
+  position: relative;
+  flex: none;
+  white-space: nowrap;
+}
+
+.studio-tab::after {
+  content: "";
+  position: absolute;
+  inset-inline: 14px;
+  inset-block-end: 0;
+  border-block-end: 2px solid transparent;
+  border-radius: 9999px;
+  transition-property: border-color, transform, opacity;
+  transition-duration: 180ms;
+  transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+  transform: scaleX(0.4);
+  opacity: 0;
+}
+
+.studio-tab[aria-selected="true"]::after {
+  border-block-end-color: var(--accent-brass);
+  transform: scaleX(1);
+  opacity: 1;
+}
+
+/* Native <dialog> modal craft & scroll-chaining prevention */
+dialog.virtuoso-dialog:modal {
+  overscroll-behavior: contain;
+  background-color: var(--bg-elevated);
+  color: #f4f4f5;
+  border: 1px solid rgba(212, 175, 55, 0.25);
+  border-radius: 20px;
+  padding: 0;
+  max-width: min(680px, calc(100vw - 2rem));
+  width: 100%;
+  margin: auto;
+  box-shadow:
+    0 1px 0 0 rgba(255, 255, 255, 0.08) inset,
+    0 28px 70px -12px rgba(0, 0, 0, 0.92),
+    0 8px 24px -4px rgba(0, 0, 0, 0.75);
+}
+
+dialog.virtuoso-dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgba(5, 6, 10, 0.8);
+  backdrop-filter: blur(6px);
+}
+
+/* Native <input type="range"> with 40px hit target and separate WebKit/Firefox rules */
+input[type="range"].virtuoso-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  width: 100%;
+  block-size: 2.5rem;
+  cursor: pointer;
+}
+
+input[type="range"].virtuoso-range:focus-visible {
+  outline: 2px solid var(--accent-brass);
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+
+input[type="range"].virtuoso-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.6) inset;
+}
+
+input[type="range"].virtuoso-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--accent-brass);
+  border: 2px solid #0b0c10;
+  margin-block-start: -6px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
+  transition-property: transform, background-color;
+  transition-duration: 140ms;
+}
+
+input[type="range"].virtuoso-range::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+}
+
+input[type="range"].virtuoso-range.range-crimson::-webkit-slider-thumb {
+  background: var(--accent-crimson);
+}
+
+input[type="range"].virtuoso-range::-moz-range-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.6) inset;
+}
+
+input[type="range"].virtuoso-range::-moz-range-progress {
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--accent-brass);
+}
+
+input[type="range"].virtuoso-range.range-crimson::-moz-range-progress {
+  background: var(--accent-crimson);
+}
+
+input[type="range"].virtuoso-range::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--accent-brass);
+  border: 2px solid #0b0c10;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
+}
+
+input[type="range"].virtuoso-range.range-crimson::-moz-range-thumb {
+  background: var(--accent-crimson);
+}
