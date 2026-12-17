@@ -108,10 +108,16 @@ impl EditedShortExtractor {
         border_samples.extend_from_slice(&row_energy[h.saturating_sub(12)..h.saturating_sub(2)]);
         let low_baseline = median_f64(&border_samples);
 
+        // Smooth row energy with a 3-row box filter to ignore single-row codec ringing.
+        let mut smooth_energy = vec![0.0_f64; h];
+        for y in 1..(h - 1) {
+            smooth_energy[y] = (row_energy[y - 1] + row_energy[y] + row_energy[y + 1]) / 3.0;
+        }
+
         // Scan central 10%..90% (ignoring any top watermark badge in y < 10%).
         let scan_y0 = (h * 10) / 100;
         let scan_y1 = (h * 90) / 100;
-        let mut central_vals = row_energy[scan_y0..scan_y1].to_vec();
+        let mut central_vals = smooth_energy[scan_y0..scan_y1].to_vec();
         central_vals.sort_by(|a, b| a.total_cmp(b));
         if central_vals.is_empty() {
             return Ok(fallback);
@@ -122,10 +128,12 @@ impl EditedShortExtractor {
             return Ok(fallback);
         }
 
-        let threshold = (low_baseline + 0.22 * (p95 - low_baseline)).max(low_baseline * 1.6 + 0.3);
+        let threshold = (low_baseline + 0.35 * (p95 - low_baseline)).max(low_baseline * 1.75 + 0.4);
 
-        let top_idx = (scan_y0..scan_y1).find(|&y| row_energy[y] >= threshold);
-        let bot_idx = (scan_y0..scan_y1).rfind(|&y| row_energy[y] >= threshold);
+        let top_idx = (scan_y0..scan_y1.saturating_sub(2))
+            .find(|&y| smooth_energy[y] >= threshold && smooth_energy[y + 1] >= threshold);
+        let bot_idx = ((scan_y0 + 2)..scan_y1)
+            .rfind(|&y| smooth_energy[y] >= threshold && smooth_energy[y - 1] >= threshold);
 
         let (Some(y_top), Some(y_bot)) = (top_idx, bot_idx) else {
             return Ok(fallback);

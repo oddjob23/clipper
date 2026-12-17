@@ -1,0 +1,205 @@
+use std::path::Path;
+
+use clipper_lib::coordinator::StudioCoordinator;
+use jnr_types::{ClipFilter, MontageRequest, PlayTag};
+use reqwest::header::RANGE;
+use reqwest::StatusCode;
+use tempfile::tempdir;
+
+#[tokio::test]
+async fn full_e2e_jhin_pipeline_montage_and_edited_short_recovery() {
+    let dir = tempdir().expect("tempdir");
+    let coordinator = StudioCoordinator::new(dir.path().to_path_buf(), Some(0))
+        .await
+        .expect("initialize StudioCoordinator");
+
+    // 1. Verify default seeded serene soundtrack and initial dashboard state.
+    let initial_dash = coordinator
+        .get_dashboard_state()
+        .await
+        .expect("get_dashboard_state");
+    assert_eq!(initial_dash.settings.next_sniper_part_number, 20);
+    let tracks = coordinator
+        .list_music_tracks()
+        .expect("list_music_tracks");
+    assert!(!tracks.is_empty(), "expected seeded demo music track");
+
+    // 2. Run full simulated Jhin match (TLS RiotSimulator + FlightRecorder + MockObsServer + FFmpeg + Vision).
+    let sim_res = coordinator
+        .run_demo_match_simulation()
+        .await
+        .expect("run_demo_match_simulation");
+
+    assert!(
+        Path::new(&sim_res.flight_log_path).is_file(),
+        "flight log .jsonl must exist"
+    );
+    let flight_log_len = std::fs::metadata(&sim_res.flight_log_path)
+        .expect("flight log metadata")
+        .len();
+    assert!(flight_log_len > 100, "flight log must be non-empty");
+    assert!(
+        sim_res.clips.len() >= 3,
+        "expected >= 3 extracted clips, got {}",
+        sim_res.clips.len()
+    );
+
+    // Verify Caitlyn 1v1 + ClutchLowHp clip with rightward pan keyframes.
+    let cait_clip = sim_res
+        .clips
+        .iter()
+        .find(|c| c.enemy_champion.as_deref() == Some("Caitlyn"))
+        .expect("expected Caitlyn 1v1 clip");
+    assert!(cait_clip.tags.contains(&PlayTag::Solo1v1));
+    assert!(cait_clip.tags.contains(&PlayTag::ClutchLowHp));
+    assert!(cait_clip.min_hp_pct <= 20.0);
+    assert!(
+        cait_clip
+            .pan_keyframes
+            .iter()
+            .any(|k| k.center_x_norm > 0.56),
+        "expected rightward HP-bar pan keyframe > 0.56, got {:?}",
+        cait_clip.pan_keyframes
+    );
+
+    // Verify Curtain Call detection upgraded Ezreal/Thresh clips.
+    let curtain_clips: Vec<_> = sim_res
+        .clips
+        .iter()
+        .filter(|c| c.tags.contains(&PlayTag::CurtainCall))
+        .collect();
+    assert!(
+        !curtain_clips.is_empty(),
+        "expected at least 1 clip upgraded to CurtainCall by VisionAnalyzer"
+    );
+
+    // Verify rendered Shorts via ffprobe: 1080x1920 + audio + >3s.
+    for clip in &sim_res.clips {
+        let short_path = clip
+            .rendered_short_path
+            .as_deref()
+            .expect("rendered_short_path");
+        let info = coordinator
+            .sidecar
+            .probe_media(Path::new(short_path))
+            .await
+            .expect("probe rendered short");
+        assert_eq!(info.width, 1080);
+        assert_eq!(info.height, 1920);
+        assert!(info.has_audio, "rendered Short must include AAC audio");
+        assert!(info.duration_sec > 3.0);
+    }
+
+    // 3. Build Part 20 Sniper Montage from distinct scenes (1v1 duel + Curtain Call ult).
+    let last_curtain_id = curtain_clips
+        .last()
+        .expect("at least one curtain call clip")
+        .id
+        .clone();
+    let montage_clip_ids: Vec<String> = if cait_clip.id != last_curtain_id {
+        vec![cait_clip.id.clone(), last_curtain_id]
+    } else {
+        sim_res.clips.iter().take(2).map(|c| c.id.clone()).collect()
+    };
+    let montage = coordinator
+        .build_sniper_montage(MontageRequest {
+            part_number: 20,
+            clip_ids: montage_clip_ids.clone(),
+            music_track_id: Some(tracks[0].id.clone()),
+            custom_title: None,
+        })
+        .await
+        .expect("build_sniper_montage");
+
+    assert!(montage.title.contains("Part 20"));
+    let montage_info = coordinator
+        .sidecar
+        .probe_media(Path::new(&montage.output_path))
+        .await
+        .expect("probe montage");
+    assert_eq!(montage_info.width, 1080);
+    assert_eq!(montage_info.height, 1920);
+    assert!(montage_info.has_audio);
+    assert!(montage_info.duration_sec > 7.0);
+
+    // Verify clips marked used_in_short and part number incremented 20 -> 21.
+    for id in &montage_clip_ids {
+        let updated = coordinator
+            .db
+            .get_clip(id)
+            .expect("get_clip")
+            .expect("clip exists");
+        assert!(updated.used_in_short, "clip {id} should be marked used_in_short");
+        assert_eq!(updated.used_in_montage_id.as_deref(), Some(montage.id.as_str()));
+    }
+    let dash_after_montage = coordinator
+        .get_dashboard_state()
+        .await
+        .expect("dashboard after montage");
+    assert_eq!(dash_after_montage.settings.next_sniper_part_number, 21);
+
+    // 4. Fried-HDD Recovery E2E: Feed rendered 9:16 blurred-letterbox montage back into EditedShortExtractor.
+    let recovery = coordinator
+        .import_edited_shorts(vec![montage.output_path.clone()], true)
+        .await
+        .expect("import_edited_shorts");
+    assert_eq!(recovery.len(), 1);
+    let batch = &recovery[0];
+    assert!(
+        batch.detected_crop_h < 1920,
+        "expected sharp crop height < 1920 (letterbox stripped), got {}",
+        batch.detected_crop_h
+    );
+    assert!(
+        batch.split_segments_count >= 2,
+        "expected hard-cut montage split into >= 2 clips, got {}",
+        batch.split_segments_count
+    );
+
+    let recovered_clips = coordinator
+        .list_clips(&ClipFilter {
+            tag: Some(PlayTag::Recovered),
+            enemy_champion: None,
+            unused_only: false,
+        })
+        .expect("list recovered clips");
+    assert!(recovered_clips.len() >= 2);
+    assert!(recovered_clips.iter().all(|c| c.is_recovered_from_short));
+
+    // 5. Verify OverlayServer HTTP /overlay (200 OK) and /media/* Range byte-seeking (206 Partial Content).
+    let client = reqwest::Client::new();
+    let overlay_resp = client
+        .get(&dash_after_montage.overlay_url)
+        .send()
+        .await
+        .expect("GET /overlay");
+    assert_eq!(overlay_resp.status(), StatusCode::OK);
+    let overlay_html = overlay_resp.text().await.expect("overlay html");
+    assert!(overlay_html.contains("JHIN"));
+
+    let media_url = montage.media_url.as_deref().expect("montage media_url");
+    let media_resp = client
+        .get(media_url)
+        .header(RANGE, "bytes=0-1023")
+        .send()
+        .await
+        .expect("GET /media range");
+    assert_eq!(media_resp.status(), StatusCode::PARTIAL_CONTENT);
+}
+
+#[tokio::test]
+#[ignore = "requires live local OBS Studio with obs-websocket on 127.0.0.1:4455"]
+async fn live_local_obs_websocket_smoke_check() {
+    let controller = jnr_obs::ObsController::connect("127.0.0.1", 4455, None)
+        .await
+        .expect("connect to local OBS Studio on 127.0.0.1:4455");
+    let status = controller.status().await.expect("query OBS status");
+    assert!(status.connected);
+    println!("Live OBS status: {status:?}");
+
+    let scene = controller
+        .inject_jhin_overlay(None, "http://127.0.0.1:3844/overlay")
+        .await
+        .expect("inject browser_source overlay into live OBS");
+    println!("Injected Jhin Clipper Overlay into live OBS scene: {scene}");
+}

@@ -1,6 +1,239 @@
+pub mod coordinator;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use coordinator::StudioCoordinator;
+use jnr_types::{
+    AppSettings, ClipFilter, ClipRecord, DashboardState, DemoSimResult, MontageRecord,
+    MontageRequest, MusicTrack, ObsStatus, OverlayState, RecoveredShortImportResult,
+};
+use tauri::State;
+
+#[derive(Clone)]
+pub struct AppState {
+    pub coordinator: Arc<StudioCoordinator>,
+}
+
+fn to_cmd_err(err: anyhow::Error) -> String {
+    format!("{err:#}")
+}
+
+#[tauri::command]
+async fn get_dashboard_state(state: State<'_, AppState>) -> Result<DashboardState, String> {
+    state
+        .coordinator
+        .get_dashboard_state()
+        .await
+        .map_err(to_cmd_err)
+}
+
+#[tauri::command]
+fn list_clips(state: State<'_, AppState>, filter: ClipFilter) -> Result<Vec<ClipRecord>, String> {
+    state.coordinator.list_clips(&filter).map_err(to_cmd_err)
+}
+
+#[tauri::command]
+async fn retrim_clip(
+    state: State<'_, AppState>,
+    clip_id: String,
+    trim_start_sec: f64,
+    trim_end_sec: f64,
+) -> Result<ClipRecord, String> {
+    state
+        .coordinator
+        .retrim_clip(&clip_id, trim_start_sec, trim_end_sec)
+        .await
+        .map_err(to_cmd_err)
+}
+
+#[tauri::command]
+async fn import_edited_shorts(
+    state: State<'_, AppState>,
+    paths: Vec<String>,
+    split_montage_cuts: bool,
+) -> Result<Vec<RecoveredShortImportResult>, String> {
+    state
+        .coordinator
+        .import_edited_shorts(paths, split_montage_cuts)
+        .await
+        .map_err(to_cmd_err)
+}
+
+#[tauri::command]
+async fn run_demo_recover_edited_montage(
+    state: State<'_, AppState>,
+) -> Result<Vec<RecoveredShortImportResult>, String> {
+    state
+        .coordinator
+        .run_demo_recover_edited_montage()
+        .await
+        .map_err(to_cmd_err)
+}
+
+#[tauri::command]
+async fn build_sniper_montage(
+    state: State<'_, AppState>,
+    request: MontageRequest,
+) -> Result<MontageRecord, String> {
+    state
+        .coordinator
+        .build_sniper_montage(request)
+        .await
+        .map_err(to_cmd_err)
+}
+
+#[tauri::command]
+fn list_montages(state: State<'_, AppState>) -> Result<Vec<MontageRecord>, String> {
+    state.coordinator.list_montages().map_err(to_cmd_err)
+}
+
+#[tauri::command]
+fn list_music_tracks(state: State<'_, AppState>) -> Result<Vec<MusicTrack>, String> {
+    state.coordinator.list_music_tracks().map_err(to_cmd_err)
+}
+
+#[tauri::command]
+async fn add_music_track(
+    state: State<'_, AppState>,
+    name: String,
+    file_path: String,
+    category: String,
+) -> Result<MusicTrack, String> {
+    state
+        .coordinator
+        .add_music_track(name, file_path, category)
+        .await
+        .map_err(to_cmd_err)
+}
+
+#[tauri::command]
+fn update_settings(
+    state: State<'_, AppState>,
+    settings: AppSettings,
+) -> Result<AppSettings, String> {
+    state
+        .coordinator
+        .update_settings(settings)
+        .map_err(to_cmd_err)
+}
+
+#[tauri::command]
+async fn connect_obs(state: State<'_, AppState>) -> Result<ObsStatus, String> {
+    state.coordinator.connect_obs().await.map_err(to_cmd_err)
+}
+
+#[tauri::command]
+async fn inject_obs_overlay(
+    state: State<'_, AppState>,
+    scene_name: Option<String>,
+) -> Result<ObsStatus, String> {
+    state
+        .coordinator
+        .inject_obs_overlay(scene_name)
+        .await
+        .map_err(to_cmd_err)
+}
+
+#[tauri::command]
+fn trigger_test_overlay_alert(
+    state: State<'_, AppState>,
+    kind: String,
+    label: String,
+    sublabel: String,
+) -> OverlayState {
+    state
+        .coordinator
+        .trigger_test_overlay_alert(kind, label, sublabel)
+}
+
+#[tauri::command]
+fn set_overlay_preview_mode(
+    state: State<'_, AppState>,
+    in_active_match: bool,
+    show_minimap_cover: bool,
+) -> OverlayState {
+    state
+        .coordinator
+        .set_overlay_preview_mode(in_active_match, show_minimap_cover)
+}
+
+#[tauri::command]
+async fn run_demo_match_simulation(state: State<'_, AppState>) -> Result<DemoSimResult, String> {
+    state
+        .coordinator
+        .run_demo_match_simulation()
+        .await
+        .map_err(to_cmd_err)
+}
+
+#[tauri::command]
+async fn replay_flight_recording(
+    state: State<'_, AppState>,
+    jsonl_path: String,
+) -> Result<DemoSimResult, String> {
+    state
+        .coordinator
+        .replay_flight_recording(&jsonl_path)
+        .await
+        .map_err(to_cmd_err)
+}
+
+fn default_library_dir() -> PathBuf {
+    dirs::video_dir()
+        .or_else(dirs::data_local_dir)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("ClipperJhinLibrary")
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "clipper=info,jnr_riot=info,jnr_obs=info,jnr_media=info".into()),
+        )
+        .try_init();
+
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("failed to build Tokio runtime");
+
+    let library_dir = default_library_dir();
+    let coordinator = rt
+        .block_on(StudioCoordinator::new(library_dir, None))
+        .expect("failed to initialize StudioCoordinator");
+
+    let _rt_guard = rt.enter();
+
     tauri::Builder::default()
+        .manage(AppState {
+            coordinator: Arc::clone(&coordinator),
+        })
+        .setup(move |app| {
+            coordinator.attach_app_handle(app.handle().clone());
+            coordinator.start_background_tasks();
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_dashboard_state,
+            list_clips,
+            retrim_clip,
+            import_edited_shorts,
+            run_demo_recover_edited_montage,
+            build_sniper_montage,
+            list_montages,
+            list_music_tracks,
+            add_music_track,
+            update_settings,
+            connect_obs,
+            inject_obs_overlay,
+            trigger_test_overlay_alert,
+            set_overlay_preview_mode,
+            run_demo_match_simulation,
+            replay_flight_recording,
+        ])
         .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .expect("error while running Clipper Tauri application");
 }

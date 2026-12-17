@@ -415,7 +415,7 @@ impl StorageDb {
             .context("failed to begin transaction for marking montage clips")?;
         {
             let mut stmt =
-                tx.prepare("UPDATE clips SET used_in_montage_id = ?1 WHERE id = ?2")?;
+                tx.prepare("UPDATE clips SET used_in_montage_id = ?1, used_in_short = 1 WHERE id = ?2")?;
             for clip_id in clip_ids {
                 stmt.execute(params![montage_id, clip_id]).with_context(|| {
                     format!("failed to mark clip {clip_id} in montage {montage_id}")
