@@ -1,0 +1,19 @@
+[package]
+name = "jnr-obs"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+jnr-types.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+obws.workspace = true
+tokio-tungstenite.workspace = true
+futures-util.workspace = true
+sha2.workspace = true
+base64.workspace = true
+parking_lot.workspace = true

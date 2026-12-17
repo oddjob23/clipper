@@ -1,0 +1,20 @@
+[package]
+name = "jnr-riot"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+jnr-types.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+reqwest.workspace = true
+axum.workspace = true
+axum-server.workspace = true
+rcgen.workspace = true
+rustls.workspace = true

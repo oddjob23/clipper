@@ -1,0 +1,48 @@
+[workspace]
+members = [
+  "crates/jnr-types",
+  "crates/jnr-riot",
+  "crates/jnr-obs",
+  "crates/jnr-media",
+  "crates/jnr-storage",
+  "src-tauri",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+
+[workspace.dependencies]
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+parking_lot = "0.12"
+futures-util = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+axum = { version = "0.8", features = ["ws", "macros"] }
+axum-server = { version = "0.7", features = ["tls-rustls"] }
+tower-http = { version = "0.6", features = ["fs", "cors"] }
+rcgen = "0.13"
+rustls = { version = "0.23", default-features = false, features = ["std", "ring"] }
+tokio-tungstenite = "0.26"
+sha2 = "0.10"
+base64 = "0.22"
+obws = { version = "0.15", features = ["events"] }
+rusqlite = { version = "0.32", features = ["bundled", "chrono"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+dirs = "6"
+tempfile = "3"
+tauri = { version = "2", features = [] }
+tauri-build = { version = "2", features = [] }
+jnr-types = { path = "crates/jnr-types" }
+jnr-riot = { path = "crates/jnr-riot" }
+jnr-obs = { path = "crates/jnr-obs" }
+jnr-media = { path = "crates/jnr-media" }
+jnr-storage = { path = "crates/jnr-storage" }

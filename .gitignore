@@ -1,0 +1,10 @@
+/target/
+/.worktrees/
+/node_modules/
+/dist/
+*.db
+*.db-shm
+*.db-wal
+.DS_Store
+src-tauri/bin/ffmpeg.exe
+src-tauri/bin/ffprobe.exe
