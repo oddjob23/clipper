@@ -27,13 +27,11 @@ export function MusicSettingsView({
   onSettingsUpdated,
   onNotify,
 }: MusicSettingsViewProps) {
-  // Add Track form state
   const [trackName, setTrackName] = useState("");
   const [trackPath, setTrackPath] = useState("");
   const [trackCategory, setTrackCategory] = useState("Sniper Hype");
   const [isAddingTrack, setIsAddingTrack] = useState(false);
 
-  // Settings form state
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -96,11 +94,11 @@ export function MusicSettingsView({
     <section className="space-y-5">
       <div className="virtuoso-panel rounded-[20px] p-4 sm:p-5">
         <h1 className="text-xl font-semibold tracking-tight text-zinc-100">
-          Music Locker &amp; Studio Settings
+          Music Locker &amp; Audio Mix
         </h1>
         <p className="mt-0.5 text-sm text-zinc-400">
-          Curate royalty-free montage tracks, balance League gameplay vs. music
-          levels, and manage `@jnrgames1` watermark &amp; Sniper Part numbering.
+          Curate Sniper &amp; 1v1 tracks, balance League SFX vs. music levels,
+          and manage @jnrgames1 watermark &amp; Part numbering.
         </p>
       </div>
 
@@ -127,7 +125,7 @@ export function MusicSettingsView({
                 {musicTracks.map((track) => (
                   <li
                     key={track.id}
-                    className="virtuoso-subpanel rounded-[14px] p-3.5"
+                    className="virtuoso-subpanel rounded-[16px] p-3.5"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
@@ -159,7 +157,7 @@ export function MusicSettingsView({
                           className="h-10 w-full"
                         />
                       ) : (
-                        <div className="flex min-h-10 items-center justify-between gap-2 rounded-xl bg-black/30 px-3 py-2 text-[11px] text-zinc-400">
+                        <div className="virtuoso-well flex min-h-10 items-center justify-between gap-2 rounded-xl px-3 py-2 text-[11px] text-zinc-400">
                           <span className="flex items-center gap-1.5 truncate">
                             <Music
                               className="h-3.5 w-3.5 shrink-0 text-[#D4AF37]"
@@ -178,7 +176,6 @@ export function MusicSettingsView({
               </ul>
             )}
 
-            {/* Add Local Track Form */}
             <form
               onSubmit={handleAddTrack}
               className="mt-5 space-y-3 border-t border-white/8 pt-4"
@@ -199,8 +196,8 @@ export function MusicSettingsView({
                     type="text"
                     value={trackName}
                     onChange={(e) => setTrackName(e.target.value)}
-                    placeholder="e.g. Virtuoso Finale"
-                    className="mt-1 min-h-10 w-full rounded-xl bg-[#0B0C10] px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 ring-1 ring-white/12"
+                    placeholder="e.g. What a Wonderful World"
+                    className="mt-1 min-h-10 w-full rounded-xl bg-[#08090D] px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 ring-1 ring-white/12"
                   />
                 </div>
                 <div>
@@ -216,7 +213,7 @@ export function MusicSettingsView({
                     value={trackCategory}
                     onChange={(e) => setTrackCategory(e.target.value)}
                     placeholder="Sniper Hype"
-                    className="mt-1 min-h-10 w-full rounded-xl bg-[#0B0C10] px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 ring-1 ring-white/12"
+                    className="mt-1 min-h-10 w-full rounded-xl bg-[#08090D] px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 ring-1 ring-white/12"
                   />
                 </div>
               </div>
@@ -234,14 +231,14 @@ export function MusicSettingsView({
                   value={trackPath}
                   onChange={(e) => setTrackPath(e.target.value)}
                   placeholder="/Users/milos-dev/Music/sniper_beat.mp3"
-                  className="mt-1 min-h-10 w-full rounded-xl bg-[#0B0C10] px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 ring-1 ring-white/12"
+                  className="mt-1 min-h-10 w-full rounded-xl bg-[#08090D] px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 ring-1 ring-white/12"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={isAddingTrack}
-                className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[#D4AF37] px-4 py-2 text-xs font-semibold text-[#0B0C10] transition-transform hover:bg-[#e1be49] active:scale-[0.96] disabled:opacity-60"
+                className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[#D4AF37] pl-3.5 pr-4 py-2 text-xs font-semibold text-[#08090D] transition-transform hover:bg-[#e1be49] active:scale-[0.96] disabled:opacity-60"
               >
                 {isAddingTrack ? (
                   <Loader2
@@ -272,11 +269,11 @@ export function MusicSettingsView({
                 <span>Audio Mix &amp; Export Branding</span>
               </h2>
               <p className="mt-0.5 text-xs text-zinc-400">
-                Applied to rendered 9:16 single plays and Sniper Montages.
+                Applied automatically to rendered 9:16 single plays and Sniper
+                Montages.
               </p>
             </div>
 
-            {/* Game Audio vs Music Mix Sliders */}
             <div className="virtuoso-subpanel space-y-4 rounded-[16px] p-4">
               <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
                 <Volume2
@@ -302,14 +299,14 @@ export function MusicSettingsView({
                   id="game-audio-volume-slider"
                   type="range"
                   min={0}
-                  max={1}
-                  step={0.01}
-                  value={draft.game_audio_volume}
-                  aria-valuetext={`${gamePct}%`}
+                  max={100}
+                  step={1}
+                  value={gamePct}
+                  aria-valuetext={`${gamePct} percent`}
                   onChange={(e) =>
                     setDraft((prev) => ({
                       ...prev,
-                      game_audio_volume: parseFloat(e.target.value),
+                      game_audio_volume: Number(e.target.value) / 100,
                     }))
                   }
                   className="virtuoso-range mt-1"
@@ -322,7 +319,7 @@ export function MusicSettingsView({
                     htmlFor="music-audio-volume-slider"
                     className="font-medium text-zinc-300"
                   >
-                    Montage Music Volume
+                    Background Music Volume
                   </label>
                   <span className="tabular-nums font-semibold text-[#D4AF37]">
                     {musicPct}%
@@ -332,14 +329,14 @@ export function MusicSettingsView({
                   id="music-audio-volume-slider"
                   type="range"
                   min={0}
-                  max={1}
-                  step={0.01}
-                  value={draft.music_audio_volume}
-                  aria-valuetext={`${musicPct}%`}
+                  max={100}
+                  step={1}
+                  value={musicPct}
+                  aria-valuetext={`${musicPct} percent`}
                   onChange={(e) =>
                     setDraft((prev) => ({
                       ...prev,
-                      music_audio_volume: parseFloat(e.target.value),
+                      music_audio_volume: Number(e.target.value) / 100,
                     }))
                   }
                   className="virtuoso-range range-crimson mt-1"
@@ -347,16 +344,14 @@ export function MusicSettingsView({
               </div>
             </div>
 
-            {/* Watermark + Next Sniper Part Number */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <label className="virtuoso-subpanel flex min-h-10 cursor-pointer items-center justify-between gap-3 rounded-[14px] px-4 py-3 text-xs font-medium text-zinc-200">
+            <div className="virtuoso-subpanel space-y-3 rounded-[16px] p-4">
+              <label className="flex min-h-10 cursor-pointer items-center justify-between gap-3 text-xs font-medium text-zinc-200">
                 <div>
-                  <span className="block font-semibold text-zinc-100">
-                    Subtle Top-Band @jnrgames1 Watermark
-                  </span>
-                  <span className="mt-0.5 block text-[11px] text-zinc-400">
-                    Keep gameplay center clean
-                  </span>
+                  <p>Top-Band @jnrgames1 Watermark</p>
+                  <p className="text-[11px] font-normal text-zinc-400">
+                    Places a subtle handle badge in the blurred upper band so
+                    Shorts viewers find the live stream.
+                  </p>
                 </div>
                 <input
                   type="checkbox"
@@ -371,36 +366,14 @@ export function MusicSettingsView({
                 />
               </label>
 
-              <div className="virtuoso-subpanel rounded-[14px] px-4 py-3">
-                <label
-                  htmlFor="next-sniper-part-input"
-                  className="block text-xs font-semibold text-zinc-100"
-                >
-                  Next Sniper Part Number
-                </label>
-                <input
-                  id="next-sniper-part-input"
-                  type="number"
-                  min={1}
-                  value={draft.next_sniper_part_number}
-                  onChange={(e) =>
-                    setDraft((prev) => ({
-                      ...prev,
-                      next_sniper_part_number: Math.max(
-                        1,
-                        parseInt(e.target.value, 10) || 1
-                      ),
-                    }))
-                  }
-                  className="tabular-nums mt-1.5 min-h-10 w-full rounded-xl bg-[#0B0C10] px-3 py-2 text-xs font-semibold text-[#D4AF37] ring-1 ring-white/12"
-                />
-              </div>
-            </div>
-
-            {/* Flight Recorder & Paths */}
-            <div className="virtuoso-subpanel space-y-3 rounded-[14px] p-4">
-              <label className="flex min-h-10 cursor-pointer items-center justify-between gap-3 text-xs font-medium text-zinc-200">
-                <span>Enable Flight Recorder (.jsonl match telemetry)</span>
+              <label className="flex min-h-10 cursor-pointer items-center justify-between gap-3 border-t border-white/8 pt-3 text-xs font-medium text-zinc-200">
+                <div>
+                  <p>Flight Recorder Telemetry (.jsonl)</p>
+                  <p className="text-[11px] font-normal text-zinc-400">
+                    Saves lightweight match logs (~50 KB) for deterministic bug
+                    replay.
+                  </p>
+                </div>
                 <input
                   type="checkbox"
                   checked={draft.flight_recorder_enabled}
@@ -410,11 +383,35 @@ export function MusicSettingsView({
                       flight_recorder_enabled: e.target.checked,
                     }))
                   }
-                  className="h-4 w-4 accent-[#D4AF37]"
+                  className="h-4 w-4 shrink-0 accent-[#D4AF37]"
                 />
               </label>
+            </div>
 
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
+                <label
+                  htmlFor="next-part-number-input"
+                  className="block text-xs font-medium text-zinc-300"
+                >
+                  Next Sniper Part #
+                </label>
+                <input
+                  id="next-part-number-input"
+                  type="number"
+                  min={1}
+                  value={draft.next_sniper_part_number}
+                  onChange={(e) =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      next_sniper_part_number: Number(e.target.value),
+                    }))
+                  }
+                  className="tabular-nums mt-1 min-h-10 w-full rounded-xl bg-[#08090D] px-3 py-2 text-xs text-zinc-100 ring-1 ring-white/12"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
                 <label
                   htmlFor="library-dir-input"
                   className="block text-xs font-medium text-zinc-300"
@@ -431,7 +428,7 @@ export function MusicSettingsView({
                       library_dir: e.target.value,
                     }))
                   }
-                  className="mt-1 min-h-10 w-full rounded-xl bg-[#0B0C10] px-3 py-2 text-xs text-zinc-100 ring-1 ring-white/12"
+                  className="mt-1 min-h-10 w-full rounded-xl bg-[#08090D] px-3 py-2 text-xs text-zinc-100 ring-1 ring-white/12"
                 />
               </div>
             </div>
@@ -440,7 +437,7 @@ export function MusicSettingsView({
           <button
             type="submit"
             disabled={isSaving}
-            className="mt-5 inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#C83E4D] px-4 py-2.5 text-xs font-semibold text-white shadow-lg shadow-[#C83E4D]/25 transition-transform hover:bg-[#d64a59] active:scale-[0.96] disabled:opacity-60"
+            className="mt-6 inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#C83E4D] pl-3.5 pr-4 py-2.5 text-xs font-semibold text-white shadow-lg shadow-[#C83E4D]/25 transition-transform hover:bg-[#d64a59] active:scale-[0.96] disabled:opacity-60"
           >
             {isSaving ? (
               <>

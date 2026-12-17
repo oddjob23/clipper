@@ -33,7 +33,7 @@ const STUDIO_TABS: TabDef[] = [
   { id: "clips", label: "Clip Vault" },
   { id: "chamber", label: "Sniper Chamber" },
   { id: "obs", label: "OBS & Overlays" },
-  { id: "settings", label: "Music & Settings" },
+  { id: "settings", label: "Music & Mix" },
 ];
 
 export function App() {
@@ -51,7 +51,6 @@ export function App() {
     unused_only: false,
   });
 
-  // 4-Slot Jhin Sniper Chamber IDs
   const [chamberClipIds, setChamberClipIds] = useState<string[]>([]);
   const [isSimulating, setIsSimulating] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -165,9 +164,7 @@ export function App() {
       );
     } catch (err) {
       notify(
-        err instanceof Error
-          ? err.message
-          : "Match simulation failed."
+        err instanceof Error ? err.message : "Match simulation failed."
       );
     } finally {
       setIsSimulating(false);
@@ -191,6 +188,32 @@ export function App() {
       );
       return next;
     });
+  };
+
+  const handleAutoLoadChamber = () => {
+    const candidates = [
+      ...allClipsForChamber.filter(
+        (c) => !c.used_in_short && c.tags.includes("curtain_call")
+      ),
+      ...allClipsForChamber.filter(
+        (c) => !c.used_in_short && !c.tags.includes("curtain_call")
+      ),
+      ...allClipsForChamber.filter((c) => c.used_in_short),
+    ];
+
+    const picked: string[] = [...chamberClipIds];
+    for (const c of candidates) {
+      if (picked.length >= 4) break;
+      if (!picked.includes(c.id)) {
+        picked.push(c.id);
+      }
+    }
+    if (picked.length === chamberClipIds.length) {
+      notify("No additional clips available to load.");
+      return;
+    }
+    setChamberClipIds(picked);
+    notify(`Loaded ${picked.length}/4 shots into the Sniper Chamber.`);
   };
 
   const handleReorderChamber = (fromIdx: number, toIdx: number) => {
@@ -258,7 +281,7 @@ export function App() {
           <button
             type="button"
             onClick={() => void refreshAll()}
-            className="mt-4 inline-flex min-h-10 items-center justify-center rounded-xl bg-[#D4AF37] px-4 py-2 text-xs font-semibold text-[#0B0C10] active:scale-[0.96] transition-transform"
+            className="mt-4 inline-flex min-h-10 items-center justify-center rounded-xl bg-[#D4AF37] px-4 py-2 text-xs font-semibold text-[#08090D] active:scale-[0.96] transition-transform"
           >
             Retry Connection
           </button>
@@ -270,84 +293,105 @@ export function App() {
   if (!dashboard) {
     return (
       <main className="mx-auto flex min-h-screen max-w-2xl items-center justify-center p-6">
-        <div className="virtuoso-panel rounded-[20px] px-6 py-5 text-sm text-zinc-300">
-          Initializing Clipper Virtuoso Studio…
+        <div className="virtuoso-panel flex items-center gap-3 rounded-[20px] px-6 py-5 text-sm text-zinc-300">
+          <img
+            src="/assets/virtuoso-crest.png"
+            alt=""
+            className="img-hairline h-8 w-8 rounded-lg object-cover"
+          />
+          <span>Initializing Clipper Virtuoso Studio…</span>
         </div>
       </main>
     );
   }
 
+  const tabsNav = (
+    <nav aria-label="Studio workspace navigation">
+      <div
+        role="tablist"
+        aria-label="Studio workspace views"
+        className="flex flex-nowrap items-center gap-1 overflow-x-auto"
+      >
+        {STUDIO_TABS.map((tab, idx) => {
+          const isSelected = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              ref={(el) => {
+                tabRefs.current[tab.id] = el;
+              }}
+              type="button"
+              role="tab"
+              id={`tab-${tab.id}`}
+              aria-selected={isSelected}
+              aria-controls={`panel-${tab.id}`}
+              tabIndex={isSelected ? 0 : -1}
+              onClick={() => setActiveTab(tab.id)}
+              onKeyDown={(e) => handleTabKeyDown(e, idx)}
+              className={`studio-tab inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition-colors ${
+                isSelected
+                  ? "text-[#D4AF37]"
+                  : "text-zinc-400 hover:text-zinc-100"
+              }`}
+            >
+              {renderTabIcon(tab.id)}
+              <span>{tab.label}</span>
+              {tab.id === "clips" && (
+                <span className="tabular-nums rounded-md bg-white/8 px-1.5 py-0.5 text-[11px] text-zinc-300">
+                  {dashboard.clips_count}
+                </span>
+              )}
+              {tab.id === "chamber" && (
+                <span
+                  className={`tabular-nums rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${
+                    chamberClipIds.length === 4
+                      ? "bg-[#C83E4D]/25 text-[#f3a6ae]"
+                      : "bg-white/8 text-zinc-300"
+                  }`}
+                >
+                  {chamberClipIds.length}/4
+                </span>
+              )}
+              {tab.id === "obs" && dashboard.overlay.obs_connected && (
+                <span
+                  className="h-1.5 w-1.5 rounded-full bg-emerald-400"
+                  aria-hidden="true"
+                />
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </nav>
+  );
+
   return (
-    <div className="min-h-screen bg-[#0B0C10] text-zinc-100">
-      {/* Top Status Bar & Semantic Tab Navigation */}
-      <header className="sticky top-0 z-20 border-b border-white/8 bg-[#0B0C10]/90 backdrop-blur-md">
-        <div className="mx-auto max-w-[1440px]">
+    <div className="min-h-screen bg-[#08090D] text-zinc-100">
+      {/* Unified Command Deck Header w/ Nano Banana Atmospheric Backdrop */}
+      <header className="sticky top-0 z-20 overflow-hidden border-b border-white/8 bg-[#08090D]/92 backdrop-blur-md">
+        <img
+          src="/assets/stage-atmosphere.png"
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-35 mix-blend-screen"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-[#08090D]/40 to-[#08090D]/95"
+        />
+        <div className="relative mx-auto max-w-[1520px]">
           <StatusTopBar
             dashboard={dashboard}
             isSimulating={isSimulating}
             isPreviewMock={!isTauriRuntime()}
             onSimulateMatch={handleSimulateMatch}
+            tabsSlot={tabsNav}
           />
-
-          <nav
-            aria-label="Studio workspace navigation"
-            className="border-t border-white/6 px-4 sm:px-6"
-          >
-            <div
-              role="tablist"
-              aria-label="Studio workspace views"
-              className="flex flex-nowrap items-center gap-1 overflow-x-auto"
-            >
-              {STUDIO_TABS.map((tab, idx) => {
-                const isSelected = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    ref={(el) => {
-                      tabRefs.current[tab.id] = el;
-                    }}
-                    type="button"
-                    role="tab"
-                    id={`tab-${tab.id}`}
-                    aria-selected={isSelected}
-                    aria-controls={`panel-${tab.id}`}
-                    tabIndex={isSelected ? 0 : -1}
-                    onClick={() => setActiveTab(tab.id)}
-                    onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                    className={`studio-tab inline-flex min-h-11 items-center gap-2 px-4 py-2.5 text-xs font-semibold transition-colors ${
-                      isSelected
-                        ? "text-[#D4AF37]"
-                        : "text-zinc-400 hover:text-zinc-100"
-                    }`}
-                  >
-                    {renderTabIcon(tab.id)}
-                    <span>{tab.label}</span>
-                    {tab.id === "clips" && (
-                      <span className="tabular-nums rounded-md bg-white/8 px-1.5 py-0.5 text-[11px] text-zinc-300">
-                        {dashboard.clips_count}
-                      </span>
-                    )}
-                    {tab.id === "chamber" && (
-                      <span
-                        className={`tabular-nums rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${
-                          chamberClipIds.length === 4
-                            ? "bg-[#C83E4D]/25 text-[#f3a6ae]"
-                            : "bg-white/8 text-zinc-300"
-                        }`}
-                      >
-                        {chamberClipIds.length}/4
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </nav>
         </div>
       </header>
 
       {/* Active Workspace Panel */}
-      <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6">
+      <main className="mx-auto max-w-[1520px] px-4 py-4 sm:px-6">
         <div
           role="tabpanel"
           id={`panel-${activeTab}`}
@@ -377,6 +421,7 @@ export function App() {
               onReorderChamber={handleReorderChamber}
               onRemoveFromChamber={handleRemoveFromChamber}
               onAddToChamber={handleAddToChamber}
+              onAutoLoadChamber={handleAutoLoadChamber}
               onClearChamber={() => setChamberClipIds([])}
               onMontageBuilt={async () => {
                 await Promise.all([

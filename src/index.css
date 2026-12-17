@@ -2,14 +2,17 @@
 
 :root {
   color-scheme: dark;
-  --bg-obsidian: #0b0c10;
-  --bg-elevated: #13151c;
-  --bg-surface: #191c26;
+  --bg-obsidian: #08090d;
+  --bg-elevated: #101219;
+  --bg-surface: #161923;
+  --bg-well: #0b0d12;
   --accent-brass: #d4af37;
   --accent-brass-soft: rgba(212, 175, 55, 0.16);
   --accent-crimson: #c83e4d;
   --accent-crimson-soft: rgba(200, 62, 77, 0.18);
   --media-outline: rgba(255, 255, 255, 0.1);
+  --shadow-border: 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --shadow-border-hover: 0 0 0 1px rgba(255, 255, 255, 0.14);
 }
 
 html,
@@ -36,37 +39,64 @@ p {
   font-variant-numeric: tabular-nums;
 }
 
-/* Layered dark surface depth instead of flat borders */
+/* Dark-mode shadow-as-border surfaces (adaptive transparency, no harsh solid borders) */
 .virtuoso-panel {
   background-color: var(--bg-elevated);
   box-shadow:
-    0 1px 0 0 rgba(255, 255, 255, 0.06) inset,
-    0 10px 30px -10px rgba(0, 0, 0, 0.72),
-    0 2px 8px -2px rgba(0, 0, 0, 0.55);
+    var(--shadow-border),
+    0 1px 0 0 rgba(255, 255, 255, 0.05) inset,
+    0 16px 36px -14px rgba(0, 0, 0, 0.78);
+  transition-property: box-shadow;
+  transition-duration: 150ms;
+  transition-timing-function: ease-out;
 }
 
 .virtuoso-subpanel {
   background-color: var(--bg-surface);
   box-shadow:
-    0 1px 0 0 rgba(255, 255, 255, 0.05) inset,
-    0 4px 14px -4px rgba(0, 0, 0, 0.6);
+    var(--shadow-border),
+    0 1px 0 0 rgba(255, 255, 255, 0.04) inset,
+    0 6px 16px -6px rgba(0, 0, 0, 0.65);
+  transition-property: box-shadow, background-color;
+  transition-duration: 150ms;
+  transition-timing-function: ease-out;
 }
 
+.virtuoso-card-interactive:hover {
+  box-shadow:
+    var(--shadow-border-hover),
+    0 1px 0 0 rgba(255, 255, 255, 0.06) inset,
+    0 10px 24px -8px rgba(0, 0, 0, 0.75);
+}
+
+.virtuoso-well {
+  background-color: var(--bg-well);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.07),
+    0 2px 6px rgba(0, 0, 0, 0.5) inset;
+}
+
+/* Pure white inset outline on dark-mode images & videos */
 .media-frame {
   outline: 1px solid var(--media-outline);
   outline-offset: -1px;
   box-shadow:
-    0 18px 40px -16px rgba(0, 0, 0, 0.85),
-    0 4px 12px -2px rgba(0, 0, 0, 0.65);
+    0 20px 44px -16px rgba(0, 0, 0, 0.9),
+    0 4px 14px -2px rgba(0, 0, 0, 0.7);
 }
 
-/* Explicit focus-visible outlines (>= 3:1 contrast against #0B0C10 / #13151C) */
+.img-hairline {
+  outline: 1px solid rgba(255, 255, 255, 0.1);
+  outline-offset: -1px;
+}
+
+/* Explicit focus-visible outlines (>= 3:1 contrast against obsidian/elevated) */
 :where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
   outline: 2px solid var(--accent-brass);
   outline-offset: 3px;
 }
 
-/* Semantic tab underline indicator (never color alone) */
+/* Semantic tab underline indicator (shape + color, never color alone) */
 .studio-tab {
   position: relative;
   flex: none;
@@ -76,14 +106,14 @@ p {
 .studio-tab::after {
   content: "";
   position: absolute;
-  inset-inline: 14px;
+  inset-inline: 12px;
   inset-block-end: 0;
   border-block-end: 2px solid transparent;
   border-radius: 9999px;
   transition-property: border-color, transform, opacity;
   transition-duration: 180ms;
   transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
-  transform: scaleX(0.4);
+  transform: scaleX(0.35);
   opacity: 0;
 }
 
@@ -98,23 +128,23 @@ dialog.virtuoso-dialog:modal {
   overscroll-behavior: contain;
   background-color: var(--bg-elevated);
   color: #f4f4f5;
-  border: 1px solid rgba(212, 175, 55, 0.25);
+  border: 0;
   border-radius: 20px;
   padding: 0;
   max-width: min(680px, calc(100vw - 2rem));
   width: 100%;
   margin: auto;
   box-shadow:
+    0 0 0 1px rgba(212, 175, 55, 0.28),
     0 1px 0 0 rgba(255, 255, 255, 0.08) inset,
-    0 28px 70px -12px rgba(0, 0, 0, 0.92),
-    0 8px 24px -4px rgba(0, 0, 0, 0.75);
+    0 28px 70px -12px rgba(0, 0, 0, 0.94);
 }
 
 dialog.virtuoso-dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
-  background-color: rgba(5, 6, 10, 0.8);
-  backdrop-filter: blur(6px);
+  background-color: rgba(4, 5, 8, 0.82);
+  backdrop-filter: blur(8px);
 }
 
 /* Native <input type="range"> with 40px hit target and separate WebKit/Firefox rules */
@@ -137,7 +167,7 @@ input[type="range"].virtuoso-range::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: 9999px;
   background: rgba(255, 255, 255, 0.14);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.6) inset;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.65) inset;
 }
 
 input[type="range"].virtuoso-range::-webkit-slider-thumb {
@@ -147,9 +177,9 @@ input[type="range"].virtuoso-range::-webkit-slider-thumb {
   height: 18px;
   border-radius: 9999px;
   background: var(--accent-brass);
-  border: 2px solid #0b0c10;
+  border: 2px solid #08090d;
   margin-block-start: -6px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
   transition-property: transform, background-color;
   transition-duration: 140ms;
 }
@@ -166,7 +196,7 @@ input[type="range"].virtuoso-range::-moz-range-track {
   height: 6px;
   border-radius: 9999px;
   background: rgba(255, 255, 255, 0.14);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.6) inset;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.65) inset;
 }
 
 input[type="range"].virtuoso-range::-moz-range-progress {
@@ -184,10 +214,20 @@ input[type="range"].virtuoso-range::-moz-range-thumb {
   height: 18px;
   border-radius: 9999px;
   background: var(--accent-brass);
-  border: 2px solid #0b0c10;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
+  border: 2px solid #08090d;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
 }
 
 input[type="range"].virtuoso-range.range-crimson::-moz-range-thumb {
   background: var(--accent-crimson);
+}
+
+/* Subtle tactical canvas grid for the 16:9 OBS overlay stage preview */
+.tactical-grid-bg {
+  background-color: #090b10;
+  background-image:
+    radial-gradient(circle at 50% 45%, rgba(212, 175, 55, 0.08), transparent 60%),
+    linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: 100% 100%, 40px 40px, 40px 40px;
 }
