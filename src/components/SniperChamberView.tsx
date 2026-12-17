@@ -10,6 +10,7 @@ import {
   Music,
   Sparkles,
   Trash2,
+  Wand2,
 } from "lucide-react";
 import { buildSniperMontage } from "../lib/bridge";
 import { copyToClipboard, formatSeconds, formatTagLabel } from "../lib/format";
@@ -28,6 +29,7 @@ interface SniperChamberViewProps {
   onReorderChamber: (fromIdx: number, toIdx: number) => void;
   onRemoveFromChamber: (clipId: string) => void;
   onAddToChamber: (clip: ClipRecord) => void;
+  onAutoLoadChamber: () => void;
   onClearChamber: () => void;
   onMontageBuilt: () => Promise<void>;
   onGoToVault: () => void;
@@ -54,6 +56,7 @@ export function SniperChamberView({
   onReorderChamber,
   onRemoveFromChamber,
   onAddToChamber,
+  onAutoLoadChamber,
   onClearChamber,
   onMontageBuilt,
   onGoToVault,
@@ -104,7 +107,9 @@ export function SniperChamberView({
       setHasEditedTitle(false);
       onClearChamber();
       await onMontageBuilt();
-      onNotify(`Rendered "${built.title}" (${formatSeconds(built.duration_sec)}).`);
+      onNotify(
+        `Rendered "${built.title}" (${formatSeconds(built.duration_sec)}).`
+      );
     } catch (err) {
       onNotify(
         err instanceof Error ? err.message : "Failed to render Sniper Montage."
@@ -128,25 +133,53 @@ export function SniperChamberView({
   const unslottedClips = availableClips.filter(
     (c) => !chamberClips.some((s) => s.id === c.id)
   );
+  const dialRotation = chamberClips.length * 90;
 
   return (
-    <section className="space-y-6">
-      {/* 4-Slot Chamber & Builder */}
+    <section className="space-y-5">
+      {/* 4-Shot Chamber Hero w/ Rotating Revolver Cylinder */}
       <div className="virtuoso-panel rounded-[20px] p-4 sm:p-5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight text-zinc-100">
-              Sniper Chamber
-            </h1>
-            <p className="mt-0.5 text-sm text-zinc-400">
-              Load up to four Jhin highlights into the chamber, pair a beat-drop
-              track, and render a 9:16 Sniper Montage.
-            </p>
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-center gap-4">
+            <div className="relative h-20 w-20 shrink-0 rounded-full bg-[#08090D] p-1 shadow-[0_0_0_1px_rgba(212,175,55,0.35),0_12px_28px_-6px_rgba(0,0,0,0.9)]">
+              <img
+                src="/assets/revolver-chamber.png"
+                alt="Jhin 4-shot revolver cylinder"
+                className="img-hairline h-full w-full rounded-full object-cover transition-transform duration-500 ease-out"
+                style={{ transform: `rotate(${dialRotation}deg)` }}
+              />
+              <span className="tabular-nums absolute -bottom-1 -right-1 rounded-md bg-[#C83E4D] px-1.5 py-0.5 text-[10px] font-bold text-white shadow">
+                {chamberClips.length}/4
+              </span>
+            </div>
+
+            <div>
+              <h1 className="text-xl font-semibold tracking-tight text-zinc-100">
+                Sniper Chamber
+              </h1>
+              <p className="mt-0.5 text-sm text-zinc-400">
+                Load up to four Jhin highlights, pair a serene or hype track,
+                and stitch a hard-cut 9:16 montage.
+              </p>
+            </div>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="tabular-nums rounded-xl bg-[#191C26] px-3 py-2 text-xs font-semibold text-[#D4AF37] ring-1 ring-[#D4AF37]/30">
-              {chamberClips.length} / 4 Loaded · {formatSeconds(totalEstimatedSec)}
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="tabular-nums rounded-xl bg-[#0B0D12] px-3.5 py-2 text-xs font-semibold text-[#D4AF37] ring-1 ring-[#D4AF37]/30">
+              {chamberClips.length} / 4 Loaded ·{" "}
+              {formatSeconds(totalEstimatedSec)}
             </span>
+
+            {unslottedClips.length > 0 && chamberClips.length < 4 && (
+              <button
+                type="button"
+                onClick={onAutoLoadChamber}
+                className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#D4AF37]/15 pl-3.5 pr-4 py-2 text-xs font-semibold text-[#D4AF37] ring-1 ring-[#D4AF37]/35 transition-transform hover:bg-[#D4AF37]/25 active:scale-[0.96]"
+              >
+                <Wand2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Auto-Load Best Clips</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -159,15 +192,15 @@ export function SniperChamberView({
             return (
               <div
                 key={slot.numeral}
-                className={`flex flex-col justify-between rounded-[16px] p-3.5 transition-colors ${
+                className={`flex flex-col justify-between rounded-[18px] p-3.5 transition-colors ${
                   isFourth
-                    ? "bg-[#1B1419] ring-1 ring-[#C83E4D]/50"
-                    : "virtuoso-subpanel ring-1 ring-white/8"
+                    ? "bg-[#1A1217] shadow-[0_0_0_1px_rgba(200,62,77,0.48),0_12px_26px_-10px_rgba(200,62,77,0.28)]"
+                    : "virtuoso-subpanel"
                 }`}
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2.5">
                       <span
                         className={`inline-flex h-8 w-8 items-center justify-center rounded-lg font-serif text-sm font-bold ${
                           isFourth
@@ -188,7 +221,7 @@ export function SniperChamberView({
                     </div>
 
                     {clip && (
-                      <span className="tabular-nums rounded-md bg-black/40 px-2 py-1 text-[11px] font-medium text-zinc-200">
+                      <span className="tabular-nums rounded-md bg-black/45 px-2 py-1 text-[11px] font-medium text-zinc-200">
                         {formatSeconds(
                           Math.max(0.5, clip.trim_end_sec - clip.trim_start_sec)
                         )}
@@ -197,11 +230,20 @@ export function SniperChamberView({
                   </div>
 
                   {clip ? (
-                    <div className="mt-3 space-y-2 rounded-[10px] bg-black/30 p-3">
+                    <div className="mt-3 space-y-2 rounded-[10px] bg-[#0B0D12] p-2.5 ring-1 ring-white/6">
+                      {clip.thumbnail_url && (
+                        <div className="aspect-video w-full overflow-hidden rounded-[6px] bg-black">
+                          <img
+                            src={clip.thumbnail_url}
+                            alt={`Shot ${slot.numeral}`}
+                            className="img-hairline h-full w-full rounded-[6px] object-cover"
+                          />
+                        </div>
+                      )}
                       <p className="text-xs font-semibold text-zinc-100">
                         vs {clip.enemy_champion ?? "Enemy"}
                       </p>
-                      <p className="line-clamp-2 text-xs text-zinc-300">
+                      <p className="line-clamp-2 text-[11px] text-zinc-300">
                         {clip.suggested_title}
                       </p>
                       <div className="flex flex-wrap gap-1">
@@ -216,7 +258,7 @@ export function SniperChamberView({
                       </div>
                     </div>
                   ) : (
-                    <div className="mt-3 flex min-h-[96px] flex-col items-center justify-center rounded-[10px] border border-dashed border-white/12 p-3 text-center">
+                    <div className="mt-3 flex min-h-[110px] flex-col items-center justify-center rounded-[10px] border border-dashed border-white/12 p-3 text-center">
                       <Crosshair
                         className={`h-5 w-5 ${
                           isFourth ? "text-[#C83E4D]/70" : "text-zinc-500"
@@ -274,10 +316,10 @@ export function SniperChamberView({
                       type="button"
                       onClick={() => onRemoveFromChamber(clip.id)}
                       aria-label={`Remove clip from ${slot.title}`}
-                      className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#C83E4D]/15 px-3 text-xs font-medium text-[#f3a6ae] transition-transform hover:bg-[#C83E4D]/25 active:scale-[0.96]"
+                      className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#C83E4D]/15 pl-3 pr-3.5 text-xs font-medium text-[#f3a6ae] transition-transform hover:bg-[#C83E4D]/25 active:scale-[0.96]"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Remove</span>
+                      <span>Eject</span>
                     </button>
                   </div>
                 )}
@@ -307,7 +349,7 @@ export function SniperChamberView({
                 setHasEditedTitle(true);
                 setCustomTitle(e.target.value);
               }}
-              className="mt-1.5 min-h-10 w-full rounded-xl bg-[#0B0C10] px-3.5 py-2 text-xs text-zinc-100 ring-1 ring-white/12 focus:ring-[#D4AF37]/60"
+              className="mt-1.5 min-h-10 w-full rounded-xl bg-[#08090D] px-3.5 py-2 text-xs text-zinc-100 ring-1 ring-white/12 focus:ring-[#D4AF37]/60"
             />
           </div>
 
@@ -327,7 +369,7 @@ export function SniperChamberView({
                 id="montage-music-select"
                 value={selectedTrackId}
                 onChange={(e) => setSelectedTrackId(e.target.value)}
-                className="min-h-10 w-full rounded-xl bg-[#0B0C10] py-2 pl-9 pr-3 text-xs text-zinc-100 ring-1 ring-white/12 focus:ring-[#D4AF37]/60"
+                className="min-h-10 w-full rounded-xl bg-[#08090D] py-2 pl-9 pr-3 text-xs text-zinc-100 ring-1 ring-white/12 focus:ring-[#D4AF37]/60"
               >
                 <option value="">No Music (Game Audio Only)</option>
                 {musicTracks.map((track) => (
@@ -344,7 +386,7 @@ export function SniperChamberView({
             <button
               type="submit"
               disabled={isBuilding || chamberClips.length === 0}
-              className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#C83E4D] px-4 py-2.5 text-xs font-semibold text-white shadow-lg shadow-[#C83E4D]/25 transition-transform hover:bg-[#d64a59] active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#C83E4D] pl-3.5 pr-4 py-2.5 text-xs font-semibold text-white shadow-lg shadow-[#C83E4D]/25 transition-transform hover:bg-[#d64a59] active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isBuilding ? (
                 <>
@@ -398,10 +440,10 @@ export function SniperChamberView({
             {montages.map((montage) => (
               <article
                 key={montage.id}
-                className="virtuoso-subpanel flex flex-col justify-between gap-3 rounded-[16px] p-4"
+                className="virtuoso-subpanel flex flex-col justify-between gap-3 rounded-[18px] p-3"
               >
                 <div className="flex gap-3.5">
-                  <div className="media-frame aspect-[9/16] w-28 shrink-0 overflow-hidden rounded-[10px] bg-[#07080B]">
+                  <div className="media-frame aspect-[9/16] w-28 shrink-0 overflow-hidden rounded-[10px] bg-[#06070A]">
                     {montage.media_url ? (
                       <video
                         src={montage.media_url}
@@ -421,7 +463,7 @@ export function SniperChamberView({
                     )}
                   </div>
 
-                  <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="min-w-0 flex-1 space-y-1.5 pt-1">
                     <div className="flex items-center gap-2">
                       <span className="tabular-nums rounded-md bg-[#C83E4D]/20 px-2 py-0.5 text-[11px] font-semibold text-[#f3a6ae]">
                         Part {montage.part_number}
@@ -445,7 +487,7 @@ export function SniperChamberView({
                 <button
                   type="button"
                   onClick={() => handleCopyMontageMeta(montage)}
-                  className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl bg-white/6 px-3 py-2 text-xs font-medium text-zinc-200 transition-transform hover:bg-white/12 active:scale-[0.96]"
+                  className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl bg-white/6 pl-3.5 pr-4 py-2 text-xs font-medium text-zinc-200 transition-transform hover:bg-white/12 active:scale-[0.96]"
                 >
                   {copiedMontageId === montage.id ? (
                     <>
@@ -453,12 +495,12 @@ export function SniperChamberView({
                         className="h-3.5 w-3.5 text-emerald-400"
                         aria-hidden="true"
                       />
-                      <span>Copied Title & Hashtags</span>
+                      <span>Copied Title &amp; Hashtags</span>
                     </>
                   ) : (
                     <>
                       <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Copy Title & Hashtags</span>
+                      <span>Copy Title &amp; Hashtags</span>
                     </>
                   )}
                 </button>
