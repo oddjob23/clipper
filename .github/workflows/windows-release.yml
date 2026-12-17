@@ -1,0 +1,74 @@
+name: Windows Release CI
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_TARGET_DIR: D:\cargo-target
+
+jobs:
+  windows-build-and-test:
+    name: Build & Test (Windows x64)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable (x86_64-pc-windows-msvc)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Fetch static Windows FFmpeg binaries
+        shell: pwsh
+        run: ./scripts/fetch-ffmpeg-windows.ps1
+
+      - name: Add src-tauri/bin to PATH
+        shell: pwsh
+        run: |
+          $binPath = Join-Path $env:GITHUB_WORKSPACE "src-tauri\bin"
+          Add-Content -Path $env:GITHUB_PATH -Value $binPath
+          Write-Host "Added $binPath to GITHUB_PATH"
+
+      - name: Verify FFmpeg on PATH
+        shell: pwsh
+        run: |
+          ffmpeg -version | Select-Object -First 1
+          ffprobe -version | Select-Object -First 1
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run Rust workspace tests on Windows
+        run: cargo test --workspace --target-dir D:\cargo-target
+
+      - name: Build Tauri Windows bundle
+        run: pnpm tauri build --target x86_64-pc-windows-msvc
+
+      - name: Upload Windows installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: clipper-windows-x64-bundle
+          path: |
+            D:\cargo-target\x86_64-pc-windows-msvc\release\bundle\nsis\*.exe
+            D:\cargo-target\x86_64-pc-windows-msvc\release\bundle\msi\*.msi
+          if-no-files-found: warn
