@@ -1,0 +1,1179 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use anyhow::{bail, Context, Result};
+use chrono::Utc;
+use jnr_media::{
+    EditedShortExtractor, FfmpegSidecar, MediaRenderer, RenderShortOptions,
+    SyntheticFixtureGenerator, VisionAnalyzer,
+};
+use jnr_obs::{MockObsConfig, MockObsServer, ObsController};
+use jnr_riot::{RiotPoller, RiotSimulator};
+use jnr_storage::{new_overlay_alert, OverlayServer, OverlayServerHandle, StorageDb};
+use jnr_types::{
+    AppSettings, CandidateEvent, ClipFilter, ClipRecord, DashboardState, DemoSimResult,
+    MontageRecord, MontageRequest, MusicTrack, ObsStatus, OverlayState, PlayTag,
+    RecoveredShortImportResult, RiotLifecycleEvent,
+};
+use parking_lot::Mutex;
+use tokio::sync::mpsc;
+use tracing::{debug, info, warn};
+use uuid::Uuid;
+
+pub struct StudioCoordinator {
+    pub db: StorageDb,
+    pub overlay: OverlayServerHandle,
+    pub sidecar: FfmpegSidecar,
+    pub library_dir: PathBuf,
+    obs: tokio::sync::Mutex<Option<ObsController>>,
+    last_flight_log_path: Mutex<Option<String>>,
+    app_handle: Mutex<Option<tauri::AppHandle>>,
+}
+
+impl StudioCoordinator {
+    /// Initializes storage, media sidecar, default demo soundtrack, and the local overlay server.
+    pub async fn new(library_dir: PathBuf, overlay_port_override: Option<u16>) -> Result<Arc<Self>> {
+        ensure_library_dirs(&library_dir)?;
+
+        let db_path = library_dir.join("clipper.db");
+        let db = StorageDb::open(&db_path)?;
+        let mut settings = db.get_settings()?;
+        settings.library_dir = library_dir.to_string_lossy().to_string();
+        db.save_settings(&settings)?;
+
+        let sidecar = FfmpegSidecar::discover(None)?;
+        let desired_port = overlay_port_override.unwrap_or(settings.overlay_port);
+
+        let initial_clips = db.list_clips(&ClipFilter::default())?;
+        let mut initial_overlay = OverlayState::default();
+
+        let overlay = match OverlayServer::start(desired_port, &library_dir, initial_overlay.clone()).await {
+            Ok(handle) => handle,
+            Err(err) if overlay_port_override.is_none() && desired_port != 0 => {
+                warn!("overlay port {desired_port} unavailable ({err:#}), binding ephemeral port");
+                OverlayServer::start(0, &library_dir, initial_overlay.clone()).await?
+            }
+            Err(err) => return Err(err),
+        };
+
+        // Seed default serene soundtrack if music locker is empty.
+        if db.list_music_tracks()?.is_empty() {
+            let wav_rel = "music/serene_sniper_theme.wav";
+            let wav_path = library_dir.join(wav_rel);
+            if !wav_path.is_file() {
+                SyntheticFixtureGenerator::generate_serene_sniper_theme(&sidecar, &wav_path).await?;
+            }
+            let info = sidecar.probe_media(&wav_path).await?;
+            let track = MusicTrack {
+                id: "track-serene-sniper-demo".to_string(),
+                name: "Serene Sniper Theme (Demo)".to_string(),
+                file_path: wav_path.to_string_lossy().to_string(),
+                media_url: Some(overlay.media_url_for(wav_rel)),
+                category: "Sniper".to_string(),
+                duration_sec: info.duration_sec.max(40.0),
+                beat_drop_offset_sec: 4.0,
+            };
+            db.upsert_music_track(&track)?;
+        }
+
+        // Populate queue reel URLs from existing clips.
+        initial_overlay.queue_reel_urls = collect_queue_reel_urls(&initial_clips);
+        overlay.update_state(|st| {
+            st.queue_reel_urls = initial_overlay.queue_reel_urls.clone();
+        });
+
+        // Warm encoder detection cache early.
+        let _ = sidecar.detect_best_h264_encoder().await;
+
+        Ok(Arc::new(Self {
+            db,
+            overlay,
+            sidecar,
+            library_dir,
+            obs: tokio::sync::Mutex::new(None),
+            last_flight_log_path: Mutex::new(None),
+            app_handle: Mutex::new(None),
+        }))
+    }
+
+    pub fn attach_app_handle(&self, handle: tauri::AppHandle) {
+        *self.app_handle.lock() = Some(handle);
+    }
+
+    pub fn start_background_tasks(self: &Arc<Self>) {
+        let this = Arc::clone(self);
+        tokio::spawn(async move {
+            let settings = match this.db.get_settings() {
+                Ok(s) => s,
+                Err(_) => AppSettings::default(),
+            };
+            // Best-effort initial OBS check.
+            let _ = this.connect_obs().await;
+
+            // Live Riot polling loop (auto-reconnects whenever League opens).
+            let flight_path = this.library_dir.join("flights").join("live_latest.jsonl");
+            let (tx, mut rx) = mpsc::channel::<RiotLifecycleEvent>(64);
+            if let Ok(poller) = RiotPoller::new(
+                settings.riot_base_url.clone(),
+                Duration::from_millis(250),
+                tx,
+                if settings.flight_recorder_enabled {
+                    Some(flight_path.clone())
+                } else {
+                    None
+                },
+            ) {
+                let _poller_handle = poller.spawn();
+                let mut active_match_id: Option<String> = None;
+                let mut active_candidates: Vec<CandidateEvent> = Vec::new();
+
+                while let Some(ev) = rx.recv().await {
+                    match ev {
+                        RiotLifecycleEvent::MatchStarted {
+                            match_id,
+                            champion_name,
+                            ..
+                        } => {
+                            active_match_id = Some(match_id.clone());
+                            active_candidates.clear();
+                            let log_str = flight_path.to_string_lossy().to_string();
+                            *this.last_flight_log_path.lock() = Some(log_str.clone());
+                            let _ = this.db.record_match_start(&match_id, Some(&log_str));
+                            let mut obs_recording = false;
+                            if let Some(obs) = this.obs.lock().await.as_ref() {
+                                let cur_settings = this.db.get_settings().unwrap_or_default();
+                                if obs
+                                    .start_match_recording(
+                                        cur_settings.use_source_record,
+                                        cur_settings.source_record_filter_name.as_deref(),
+                                    )
+                                    .await
+                                    .is_ok()
+                                {
+                                    obs_recording = true;
+                                }
+                            }
+                            this.overlay.update_state(|st| {
+                                st.riot_connected = true;
+                                st.in_active_match = true;
+                                st.obs_recording = obs_recording;
+                                st.active_champion = champion_name;
+                                st.current_kills = 0;
+                                st.current_deaths = 0;
+                                st.current_assists = 0;
+                            });
+                            this.emit_overlay_and_dashboard();
+                        }
+                        RiotLifecycleEvent::StatsUpdated {
+                            kills,
+                            deaths,
+                            assists,
+                            ..
+                        } => {
+                            this.overlay.update_state(|st| {
+                                st.current_kills = kills;
+                                st.current_deaths = deaths;
+                                st.current_assists = assists;
+                            });
+                            this.emit_overlay_updated();
+                        }
+                        RiotLifecycleEvent::CandidateDetected(candidate) => {
+                            this.handle_candidate_live_effects(&candidate).await;
+                            active_candidates.push(candidate);
+                        }
+                        RiotLifecycleEvent::MatchEnded { match_id, won } => {
+                            let _ = this.db.record_match_end(&match_id, won);
+                            let mut recording_path: Option<PathBuf> = None;
+                            if let Some(obs) = this.obs.lock().await.as_ref() {
+                                let cur_settings = this.db.get_settings().unwrap_or_default();
+                                if let Ok(p) = obs
+                                    .stop_match_recording(
+                                        cur_settings.use_source_record,
+                                        cur_settings.source_record_filter_name.as_deref(),
+                                    )
+                                    .await
+                                {
+                                    recording_path = p;
+                                }
+                            }
+                            this.overlay.update_state(|st| {
+                                st.in_active_match = false;
+                                st.obs_recording = false;
+                                match won {
+                                    Some(true) => st.session_wins += 1,
+                                    Some(false) => st.session_losses += 1,
+                                    None => {}
+                                }
+                            });
+                            if let Some(rec_path) = recording_path {
+                                let candidates = std::mem::take(&mut active_candidates);
+                                let this_proc = Arc::clone(&this);
+                                tokio::spawn(async move {
+                                    if let Err(err) = this_proc
+                                        .process_recorded_match(&match_id, &rec_path, candidates)
+                                        .await
+                                    {
+                                        warn!("failed processing recorded match {match_id}: {err:#}");
+                                    }
+                                });
+                            } else {
+                                active_candidates.clear();
+                            }
+                            active_match_id = None;
+                            this.emit_overlay_and_dashboard();
+                        }
+                    }
+                    let _ = &active_match_id;
+                }
+            }
+        });
+    }
+
+    pub async fn get_dashboard_state(&self) -> Result<DashboardState> {
+        let settings = self.db.get_settings()?;
+        let clips = self.db.list_clips(&ClipFilter::default())?;
+        let montages = self.db.list_montages()?;
+        let encoder = self.sidecar.detect_best_h264_encoder().await;
+        Ok(DashboardState {
+            settings,
+            overlay: self.overlay.current_state(),
+            overlay_url: self.overlay.overlay_url(),
+            clips_count: clips.len(),
+            montages_count: montages.len(),
+            ffmpeg_encoder: encoder,
+            last_flight_log_path: self.last_flight_log_path.lock().clone(),
+        })
+    }
+
+    pub fn list_clips(&self, filter: &ClipFilter) -> Result<Vec<ClipRecord>> {
+        self.db.list_clips(filter)
+    }
+
+    pub async fn retrim_clip(
+        &self,
+        clip_id: &str,
+        trim_start_sec: f64,
+        trim_end_sec: f64,
+    ) -> Result<ClipRecord> {
+        let clip = self
+            .db
+            .get_clip(clip_id)?
+            .with_context(|| format!("clip {clip_id} not found"))?;
+        let settings = self.db.get_settings()?;
+        let raw_path = PathBuf::from(&clip.raw_clip_path);
+        let raw_info = self.sidecar.probe_media(&raw_path).await?;
+        let safe_start = trim_start_sec.clamp(0.0, (raw_info.duration_sec - 0.5).max(0.0));
+        let safe_end = trim_end_sec.clamp(safe_start + 0.5, raw_info.duration_sec.max(safe_start + 0.5));
+
+        let short_rel = format!("shorts/{clip_id}.mp4");
+        let short_path = self.library_dir.join(&short_rel);
+        let music_path = self.pick_music_path(&clip.tags)?;
+
+        let opts = RenderShortOptions {
+            trim_start_sec: safe_start,
+            trim_end_sec: safe_end,
+            pan_keyframes: clip.pan_keyframes.clone(),
+            is_curtain_call: clip.tags.contains(&PlayTag::CurtainCall),
+            watermark_enabled: settings.watermark_enabled,
+            preserve_original_audio: clip.preserve_original_audio,
+            music_track_path: if clip.preserve_original_audio && clip.is_recovered_from_short {
+                None
+            } else {
+                music_path
+            },
+            game_audio_volume: settings.game_audio_volume,
+            music_audio_volume: settings.music_audio_volume,
+        };
+
+        let rendered_dur =
+            MediaRenderer::render_single_short(&self.sidecar, &raw_path, &short_path, &opts).await?;
+        let cache_bust = unix_ms();
+        let media_url = format!("{}?v={cache_bust}", self.overlay.media_url_for(&short_rel));
+
+        self.db.update_clip_trim(
+            clip_id,
+            safe_start,
+            safe_end,
+            Some(&short_path.to_string_lossy()),
+            Some(&media_url),
+            rendered_dur,
+        )?;
+
+        self.refresh_queue_reel_urls()?;
+        let updated = self
+            .db
+            .get_clip(clip_id)?
+            .context("clip vanished after retrim")?;
+        self.emit_event("clip:updated", &updated);
+        self.emit_overlay_and_dashboard();
+        Ok(updated)
+    }
+
+    pub async fn import_edited_shorts(
+        &self,
+        paths: Vec<String>,
+        split_montage_cuts: bool,
+    ) -> Result<Vec<RecoveredShortImportResult>> {
+        let settings = self.db.get_settings()?;
+        let mut results = Vec::new();
+
+        for raw_src in paths {
+            let trimmed = raw_src.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let src_path = PathBuf::from(trimmed);
+            if !src_path.is_file() {
+                bail!("edited Short file does not exist: {}", src_path.display());
+            }
+
+            let import_id = format!("rec_{}", &Uuid::new_v4().simple().to_string()[..8]);
+            let batch_dir = self.library_dir.join("recovered").join(&import_id);
+            let batch = EditedShortExtractor::recover_clips_from_edited_short(
+                &self.sidecar,
+                &src_path,
+                &batch_dir,
+                split_montage_cuts,
+            )
+            .await?;
+
+            let mut imported_clips = Vec::with_capacity(batch.segments.len());
+            for (idx, seg) in batch.segments.iter().enumerate() {
+                let clip_id = format!("{import_id}_s{}", idx + 1);
+                let short_rel = format!("shorts/{clip_id}.mp4");
+                let short_path = self.library_dir.join(&short_rel);
+                let thumb_rel = format!("thumbs/{clip_id}.png");
+                let thumb_path = self.library_dir.join(&thumb_rel);
+
+                // Re-package the sharp recovered crop into 1080x1920 while preserving baked audio.
+                let opts = RenderShortOptions {
+                    trim_start_sec: 0.0,
+                    trim_end_sec: seg.duration_sec,
+                    pan_keyframes: Vec::new(),
+                    is_curtain_call: seg.is_curtain_call,
+                    watermark_enabled: settings.watermark_enabled,
+                    preserve_original_audio: true,
+                    music_track_path: None,
+                    game_audio_volume: 1.0,
+                    music_audio_volume: 0.0,
+                };
+                let rendered_dur = MediaRenderer::render_single_short(
+                    &self.sidecar,
+                    &seg.raw_crop_path,
+                    &short_path,
+                    &opts,
+                )
+                .await?;
+                MediaRenderer::extract_thumbnail(
+                    &self.sidecar,
+                    &short_path,
+                    (rendered_dur * 0.5).max(0.2),
+                    &thumb_path,
+                )
+                .await?;
+
+                let raw_rel = format!("recovered/{import_id}/recovered_crop_{idx}.mp4");
+                let (title, hashtags) = MediaRenderer::generate_jnr_metadata(&seg.tags, None, None);
+
+                let clip = ClipRecord {
+                    id: clip_id,
+                    match_id: format!("RECOVERED_{import_id}"),
+                    created_at: Utc::now().to_rfc3339(),
+                    tags: seg.tags.clone(),
+                    enemy_champion: None,
+                    kill_streak: None,
+                    min_hp_pct: 100.0,
+                    raw_clip_path: seg.raw_crop_path.to_string_lossy().to_string(),
+                    rendered_short_path: Some(short_path.to_string_lossy().to_string()),
+                    rendered_media_url: Some(self.overlay.media_url_for(&short_rel)),
+                    raw_media_url: Some(self.overlay.media_url_for(&raw_rel)),
+                    thumbnail_url: Some(self.overlay.media_url_for(&thumb_rel)),
+                    duration_sec: rendered_dur,
+                    trim_start_sec: 0.0,
+                    trim_end_sec: rendered_dur,
+                    pan_keyframes: Vec::new(),
+                    suggested_title: title,
+                    suggested_hashtags: hashtags,
+                    used_in_short: false,
+                    used_in_montage_id: None,
+                    is_recovered_from_short: true,
+                    preserve_original_audio: true,
+                };
+                self.db.upsert_clip(&clip)?;
+                self.emit_event("clip:created", &clip);
+                imported_clips.push(clip);
+            }
+
+            results.push(RecoveredShortImportResult {
+                source_path: batch.source_path.to_string_lossy().to_string(),
+                detected_crop_y: batch.crop_y,
+                detected_crop_h: batch.crop_h,
+                split_segments_count: batch.segments.len(),
+                imported_clips,
+            });
+        }
+
+        self.refresh_queue_reel_urls()?;
+        self.emit_overlay_and_dashboard();
+        Ok(results)
+    }
+
+    pub async fn run_demo_recover_edited_montage(&self) -> Result<Vec<RecoveredShortImportResult>> {
+        // Reuse latest montage if present; otherwise synthesize a 2-clip edited 9:16 montage sample.
+        let sample_path = if let Some(existing) = self.db.list_montages()?.into_iter().next() {
+            let p = PathBuf::from(&existing.output_path);
+            if p.is_file() {
+                p
+            } else {
+                self.create_sample_edited_montage_fixture().await?
+            }
+        } else {
+            self.create_sample_edited_montage_fixture().await?
+        };
+
+        self.import_edited_shorts(vec![sample_path.to_string_lossy().to_string()], true)
+            .await
+    }
+
+    pub async fn build_sniper_montage(&self, request: MontageRequest) -> Result<MontageRecord> {
+        if request.clip_ids.is_empty() {
+            bail!("select at least 1 clip for the Sniper Chamber montage");
+        }
+        let settings = self.db.get_settings()?;
+
+        let mut clip_paths = Vec::with_capacity(request.clip_ids.len());
+        for clip_id in &request.clip_ids {
+            let clip = self
+                .db
+                .get_clip(clip_id)?
+                .with_context(|| format!("clip {clip_id} not found"))?;
+            let path = clip
+                .rendered_short_path
+                .as_deref()
+                .map(PathBuf::from)
+                .filter(|p| p.is_file())
+                .unwrap_or_else(|| PathBuf::from(&clip.raw_clip_path));
+            clip_paths.push(path);
+        }
+
+        let music_track_path = if let Some(ref track_id) = request.music_track_id {
+            self.db
+                .list_music_tracks()?
+                .into_iter()
+                .find(|t| &t.id == track_id)
+                .map(|t| PathBuf::from(t.file_path))
+                .filter(|p| p.is_file())
+        } else {
+            self.pick_music_path(&[PlayTag::CurtainCall])?
+        };
+
+        let montage_id = format!(
+            "montage_pt{}_{}",
+            request.part_number,
+            &Uuid::new_v4().simple().to_string()[..6]
+        );
+        let out_rel = format!("montages/{montage_id}.mp4");
+        let out_path = self.library_dir.join(&out_rel);
+
+        let duration_sec = MediaRenderer::render_sniper_montage(
+            &self.sidecar,
+            &clip_paths,
+            music_track_path.as_deref(),
+            &out_path,
+            settings.game_audio_volume,
+            settings.music_audio_volume,
+            settings.watermark_enabled,
+        )
+        .await?;
+
+        let (_, hashtags) =
+            MediaRenderer::generate_jnr_metadata(&[PlayTag::CurtainCall], None, Some(request.part_number));
+        let title = request
+            .custom_title
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| {
+                format!(
+                    "Best SNIPER In LEAGUE! Part {}!🎯🎶 #leagueoflegends #highlights",
+                    request.part_number
+                )
+            });
+
+        let montage = MontageRecord {
+            id: montage_id.clone(),
+            part_number: request.part_number,
+            title,
+            hashtags,
+            clip_ids: request.clip_ids.clone(),
+            music_track_id: request.music_track_id,
+            output_path: out_path.to_string_lossy().to_string(),
+            media_url: Some(self.overlay.media_url_for(&out_rel)),
+            duration_sec,
+            created_at: Utc::now().to_rfc3339(),
+        };
+
+        self.db.insert_montage(&montage)?;
+        self.db
+            .mark_clips_used_in_montage(&request.clip_ids, &montage.id)?;
+
+        // Advance next_sniper_part_number cleanly past rendered part.
+        let mut updated_settings = self.db.get_settings()?;
+        if updated_settings.next_sniper_part_number <= request.part_number {
+            updated_settings.next_sniper_part_number = request.part_number + 1;
+            self.db.save_settings(&updated_settings)?;
+        } else {
+            let _ = self.db.increment_sniper_part_number()?;
+        }
+
+        self.emit_event("montage:rendered", &montage);
+        self.emit_overlay_and_dashboard();
+        Ok(montage)
+    }
+
+    pub fn list_montages(&self) -> Result<Vec<MontageRecord>> {
+        self.db.list_montages()
+    }
+
+    pub fn list_music_tracks(&self) -> Result<Vec<MusicTrack>> {
+        self.db.list_music_tracks()
+    }
+
+    pub async fn add_music_track(
+        &self,
+        name: String,
+        file_path: String,
+        category: String,
+    ) -> Result<MusicTrack> {
+        let src = PathBuf::from(file_path.trim());
+        if !src.is_file() {
+            bail!("music file not found: {}", src.display());
+        }
+        let info = self.sidecar.probe_media(&src).await?;
+        let id = format!("track_{}", &Uuid::new_v4().simple().to_string()[..8]);
+        let ext = src
+            .extension()
+            .and_then(|e| e.to_str())
+            .filter(|e| !e.is_empty())
+            .unwrap_or("mp3");
+        let dest_rel = format!("music/{id}.{ext}");
+        let dest_path = self.library_dir.join(&dest_rel);
+        tokio::fs::copy(&src, &dest_path)
+            .await
+            .with_context(|| format!("failed copying music track to {}", dest_path.display()))?;
+
+        let track = MusicTrack {
+            id,
+            name: name.trim().to_string(),
+            file_path: dest_path.to_string_lossy().to_string(),
+            media_url: Some(self.overlay.media_url_for(&dest_rel)),
+            category: if category.trim().is_empty() {
+                "Sniper".to_string()
+            } else {
+                category.trim().to_string()
+            },
+            duration_sec: info.duration_sec,
+            beat_drop_offset_sec: 4.0,
+        };
+        self.db.upsert_music_track(&track)?;
+        Ok(track)
+    }
+
+    pub fn update_settings(&self, settings: AppSettings) -> Result<AppSettings> {
+        self.db.save_settings(&settings)?;
+        self.emit_overlay_and_dashboard();
+        Ok(settings)
+    }
+
+    pub async fn connect_obs(&self) -> Result<ObsStatus> {
+        let settings = self.db.get_settings()?;
+        match ObsController::connect(
+            &settings.obs_host,
+            settings.obs_port,
+            settings.obs_password.as_deref(),
+        )
+        .await
+        {
+            Ok(controller) => {
+                let status = controller.status().await?;
+                *self.obs.lock().await = Some(controller);
+                self.overlay.update_state(|st| {
+                    st.obs_connected = true;
+                    st.obs_recording = status.recording;
+                });
+                self.emit_overlay_and_dashboard();
+                Ok(status)
+            }
+            Err(err) => {
+                *self.obs.lock().await = None;
+                self.overlay.update_state(|st| {
+                    st.obs_connected = false;
+                    st.obs_recording = false;
+                });
+                self.emit_overlay_and_dashboard();
+                Ok(ObsStatus {
+                    connected: false,
+                    obs_version: None,
+                    websocket_version: None,
+                    recording: false,
+                    current_scene: None,
+                    message: format!("OBS offline: {err:#}"),
+                })
+            }
+        }
+    }
+
+    pub async fn inject_obs_overlay(&self, scene_name: Option<String>) -> Result<ObsStatus> {
+        if self.obs.lock().await.is_none() {
+            let status = self.connect_obs().await?;
+            if !status.connected {
+                return Ok(status);
+            }
+        }
+        let guard = self.obs.lock().await;
+        let obs = guard.as_ref().context("OBS is not connected")?;
+        let scene = obs
+            .inject_jhin_overlay(scene_name.as_deref(), &self.overlay.overlay_url())
+            .await?;
+        let mut status = obs.status().await?;
+        status.message = format!(
+            "Injected Browser Source ({}) into scene \"{scene}\"",
+            self.overlay.overlay_url()
+        );
+        Ok(status)
+    }
+
+    pub fn trigger_test_overlay_alert(
+        &self,
+        kind: String,
+        label: String,
+        sublabel: String,
+    ) -> OverlayState {
+        let alert = new_overlay_alert(kind, label, sublabel);
+        self.overlay.push_alert(alert);
+        self.emit_overlay_updated();
+        self.overlay.current_state()
+    }
+
+    pub fn set_overlay_preview_mode(
+        &self,
+        in_active_match: bool,
+        show_minimap_cover: bool,
+    ) -> OverlayState {
+        self.overlay.update_state(|st| {
+            st.in_active_match = in_active_match;
+            st.show_minimap_cover = show_minimap_cover;
+        });
+        self.emit_overlay_updated();
+        self.overlay.current_state()
+    }
+
+    pub async fn run_demo_match_simulation(&self) -> Result<DemoSimResult> {
+        let fixture_mp4 = self.ensure_demo_fixture_mp4().await?;
+        let sim = RiotSimulator::start_demo_jhin_match(0, Duration::from_millis(120)).await?;
+        let flight_log_path = self
+            .library_dir
+            .join("flights")
+            .join(format!("sim_{}.jsonl", unix_ms()));
+
+        let result = self
+            .run_simulated_session(&sim.base_url(), &fixture_mp4, &flight_log_path)
+            .await;
+        sim.shutdown();
+        result
+    }
+
+    pub async fn replay_flight_recording(&self, jsonl_path: &str) -> Result<DemoSimResult> {
+        let path = PathBuf::from(jsonl_path.trim());
+        if !path.is_file() {
+            bail!("flight recording file not found: {}", path.display());
+        }
+        let fixture_mp4 = self.ensure_demo_fixture_mp4().await?;
+        let sim = RiotSimulator::start_from_flight_log(&path, 0, 25.0).await?;
+        let replay_log_copy = self
+            .library_dir
+            .join("flights")
+            .join(format!("replay_{}.jsonl", unix_ms()));
+
+        let result = self
+            .run_simulated_session(&sim.base_url(), &fixture_mp4, &replay_log_copy)
+            .await;
+        sim.shutdown();
+        result
+    }
+
+    async fn run_simulated_session(
+        &self,
+        riot_base_url: &str,
+        fixture_mp4: &Path,
+        flight_log_path: &Path,
+    ) -> Result<DemoSimResult> {
+        // Connect to live OBS if already connected, otherwise spin up an ephemeral MockObsServer
+        // returning our synthetic 22s 1080p60 match fixture on StopRecord.
+        let (obs_ctrl, mock_obs_guard, used_real_obs) = {
+            if let Some(existing) = self.obs.lock().await.clone() {
+                (existing, None, true)
+            } else {
+                let mock = MockObsServer::start(MockObsConfig {
+                    password: Some("jhin4".to_string()),
+                    fixture_output_path: Some(fixture_mp4.to_path_buf()),
+                    source_record_output_path: Some(fixture_mp4.to_path_buf()),
+                    initial_scene: "League Gameplay".to_string(),
+                    chapters_supported: true,
+                })
+                .await?;
+                let ctrl = ObsController::connect("127.0.0.1", mock.port(), Some("jhin4")).await?;
+                (ctrl, Some(mock), false)
+            }
+        };
+
+        let (tx, mut rx) = mpsc::channel::<RiotLifecycleEvent>(64);
+        let poller = RiotPoller::new(
+            riot_base_url.to_string(),
+            Duration::from_millis(40),
+            tx,
+            Some(flight_log_path.to_path_buf()),
+        )?;
+        let poller_handle = poller.spawn();
+
+        let mut match_id = String::new();
+        let mut raw_candidates: Vec<CandidateEvent> = Vec::new();
+        let mut match_won: Option<bool> = None;
+
+        let loop_res: Result<Option<PathBuf>> = tokio::time::timeout(Duration::from_secs(30), async {
+            let mut recording_path: Option<PathBuf> = None;
+            while let Some(ev) = rx.recv().await {
+                match ev {
+                    RiotLifecycleEvent::MatchStarted {
+                        match_id: mid,
+                        champion_name,
+                        ..
+                    } => {
+                        match_id = mid.clone();
+                        let log_str = flight_log_path.to_string_lossy().to_string();
+                        *self.last_flight_log_path.lock() = Some(log_str.clone());
+                        self.db.record_match_start(&mid, Some(&log_str))?;
+                        let _ = obs_ctrl.start_match_recording(false, None).await;
+                        self.overlay.update_state(|st| {
+                            st.riot_connected = true;
+                            st.obs_connected = true;
+                            st.obs_recording = true;
+                            st.in_active_match = true;
+                            st.active_champion = champion_name;
+                            st.current_kills = 0;
+                            st.current_deaths = 0;
+                            st.current_assists = 0;
+                        });
+                        self.emit_overlay_updated();
+                    }
+                    RiotLifecycleEvent::StatsUpdated {
+                        kills,
+                        deaths,
+                        assists,
+                        ..
+                    } => {
+                        self.overlay.update_state(|st| {
+                            st.current_kills = kills;
+                            st.current_deaths = deaths;
+                            st.current_assists = assists;
+                        });
+                        self.emit_overlay_updated();
+                    }
+                    RiotLifecycleEvent::CandidateDetected(candidate) => {
+                        let chapter_label = candidate
+                            .victim_champion
+                            .as_deref()
+                            .map(|c| format!("vs {c}"))
+                            .unwrap_or_else(|| "Highlight".to_string());
+                        let _ = obs_ctrl.add_highlight_chapter(&chapter_label).await;
+                        self.handle_candidate_live_effects(&candidate).await;
+                        raw_candidates.push(candidate);
+                    }
+                    RiotLifecycleEvent::MatchEnded { match_id: mid, won } => {
+                        match_id = mid.clone();
+                        match_won = won;
+                        self.db.record_match_end(&mid, won)?;
+                        recording_path = obs_ctrl.stop_match_recording(false, None).await?;
+                        self.overlay.update_state(|st| {
+                            st.in_active_match = false;
+                            st.obs_recording = false;
+                            match won {
+                                Some(true) => st.session_wins += 1,
+                                Some(false) => st.session_losses += 1,
+                                None => {}
+                            }
+                        });
+                        break;
+                    }
+                }
+            }
+            Ok(recording_path)
+        })
+        .await
+        .context("timed out waiting for simulated Riot match session to finish")?;
+
+        let _ = poller_handle.shutdown().await;
+        if let Some(mock) = mock_obs_guard {
+            mock.shutdown();
+        }
+
+        let recording_path = loop_res?.unwrap_or_else(|| fixture_mp4.to_path_buf());
+        let final_source = if recording_path.is_file() {
+            recording_path
+        } else {
+            fixture_mp4.to_path_buf()
+        };
+
+        if match_id.is_empty() {
+            bail!("simulated match ended without MatchStarted event");
+        }
+        let _ = match_won;
+
+        let clips = self
+            .process_recorded_match(&match_id, &final_source, raw_candidates)
+            .await?;
+
+        Ok(DemoSimResult {
+            match_id,
+            clips,
+            flight_log_path: flight_log_path.to_string_lossy().to_string(),
+            used_real_obs,
+        })
+    }
+
+    async fn handle_candidate_live_effects(&self, candidate: &CandidateEvent) {
+        if candidate.is_fourth_kill_milestone {
+            let sublabel = candidate
+                .victim_champion
+                .as_deref()
+                .map(|c| format!("4th Kill Milestone vs {c}"))
+                .unwrap_or_else(|| "Quadra / 4th Kill Milestone".to_string());
+            self.overlay
+                .push_alert(new_overlay_alert("four", "IV — FOUR!", sublabel));
+            self.emit_overlay_updated();
+        } else if candidate.tags.contains(&PlayTag::ClutchLowHp) {
+            let sublabel = candidate
+                .victim_champion
+                .as_deref()
+                .map(|c| {
+                    format!(
+                        "{:.0}% HP Clutch 1v1 vs {c}",
+                        candidate.min_hp_pct_window * 100.0
+                    )
+                })
+                .unwrap_or_else(|| "Low HP Clutch Outplay".to_string());
+            self.overlay
+                .push_alert(new_overlay_alert("clutch", "CLUTCH SURVIVAL", sublabel));
+            self.emit_overlay_updated();
+        }
+    }
+
+    async fn process_recorded_match(
+        &self,
+        match_id: &str,
+        recording_path: &Path,
+        raw_candidates: Vec<CandidateEvent>,
+    ) -> Result<Vec<ClipRecord>> {
+        let settings = self.db.get_settings()?;
+        let video_info = self.sidecar.probe_media(recording_path).await?;
+        let candidates = coalesce_candidates(raw_candidates);
+
+        // Determine if timeline was accelerated (e.g. demo simulator / flight replay) vs real-time OBS recording.
+        let max_event_time = candidates
+            .iter()
+            .map(|c| c.event_time_sec)
+            .fold(0.0_f64, f64::max);
+        let max_rec_offset = candidates
+            .iter()
+            .map(|c| c.recording_offset_sec)
+            .fold(0.0_f64, f64::max);
+        let use_event_time =
+            max_event_time > (max_rec_offset * 1.8).max(0.5) && max_event_time <= video_info.duration_sec + 2.0;
+
+        let mut created_clips = Vec::with_capacity(candidates.len());
+        let mut new_curtain_calls = 0_u32;
+
+        for ev in candidates {
+            let anchor = if use_event_time {
+                ev.event_time_sec
+            } else {
+                ev.recording_offset_sec
+            };
+
+            let slice_start = (anchor - 4.5).clamp(0.0, (video_info.duration_sec - 3.5).max(0.0));
+            let slice_end = (anchor + 2.5).clamp(slice_start + 3.0, video_info.duration_sec);
+            let slice_dur = (slice_end - slice_start).max(1.0);
+
+            let clip_id = format!("clip_{}", &Uuid::new_v4().simple().to_string()[..10]);
+            let raw_rel = format!("raw/{clip_id}.mp4");
+            let raw_path = self.library_dir.join(&raw_rel);
+            let short_rel = format!("shorts/{clip_id}.mp4");
+            let short_path = self.library_dir.join(&short_rel);
+            let thumb_rel = format!("thumbs/{clip_id}.png");
+            let thumb_path = self.library_dir.join(&thumb_rel);
+
+            MediaRenderer::extract_raw_slice(
+                &self.sidecar,
+                recording_path,
+                slice_start,
+                slice_dur,
+                &raw_path,
+            )
+            .await?;
+
+            let cc_analysis = VisionAnalyzer::detect_curtain_call(&self.sidecar, &raw_path).await?;
+            let mut tags = ev.tags.clone();
+            if cc_analysis.is_curtain_call && !tags.contains(&PlayTag::CurtainCall) {
+                tags.push(PlayTag::CurtainCall);
+                new_curtain_calls += 1;
+            }
+
+            let pan_keyframes = if cc_analysis.is_curtain_call {
+                Vec::new()
+            } else {
+                VisionAnalyzer::compute_jhin_pan_keyframes(&self.sidecar, &raw_path).await?
+            };
+
+            let music_path = self.pick_music_path(&tags)?;
+            let opts = RenderShortOptions {
+                trim_start_sec: 0.0,
+                trim_end_sec: slice_dur,
+                pan_keyframes: pan_keyframes.clone(),
+                is_curtain_call: cc_analysis.is_curtain_call,
+                watermark_enabled: settings.watermark_enabled,
+                preserve_original_audio: true,
+                music_track_path: music_path,
+                game_audio_volume: settings.game_audio_volume,
+                music_audio_volume: settings.music_audio_volume,
+            };
+
+            let rendered_dur =
+                MediaRenderer::render_single_short(&self.sidecar, &raw_path, &short_path, &opts)
+                    .await?;
+            MediaRenderer::extract_thumbnail(
+                &self.sidecar,
+                &short_path,
+                (rendered_dur * 0.5).max(0.2),
+                &thumb_path,
+            )
+            .await?;
+
+            let (suggested_title, suggested_hashtags) =
+                MediaRenderer::generate_jnr_metadata(&tags, ev.victim_champion.as_deref(), None);
+
+            let clip = ClipRecord {
+                id: clip_id,
+                match_id: match_id.to_string(),
+                created_at: Utc::now().to_rfc3339(),
+                tags,
+                enemy_champion: ev.victim_champion.clone(),
+                kill_streak: ev.kill_streak,
+                min_hp_pct: (ev.min_hp_pct_window * 100.0).round(),
+                raw_clip_path: raw_path.to_string_lossy().to_string(),
+                rendered_short_path: Some(short_path.to_string_lossy().to_string()),
+                rendered_media_url: Some(self.overlay.media_url_for(&short_rel)),
+                raw_media_url: Some(self.overlay.media_url_for(&raw_rel)),
+                thumbnail_url: Some(self.overlay.media_url_for(&thumb_rel)),
+                duration_sec: rendered_dur,
+                trim_start_sec: 0.0,
+                trim_end_sec: rendered_dur,
+                pan_keyframes,
+                suggested_title,
+                suggested_hashtags,
+                used_in_short: false,
+                used_in_montage_id: None,
+                is_recovered_from_short: false,
+                preserve_original_audio: true,
+            };
+
+            self.db.upsert_clip(&clip)?;
+            self.emit_event("clip:created", &clip);
+            created_clips.push(clip);
+        }
+
+        if new_curtain_calls > 0 {
+            self.overlay.update_state(|st| {
+                st.curtain_call_snipes_today = st.curtain_call_snipes_today.saturating_add(new_curtain_calls);
+            });
+        }
+        self.refresh_queue_reel_urls()?;
+        self.emit_overlay_and_dashboard();
+
+        info!(
+            match_id = %match_id,
+            clips = created_clips.len(),
+            curtain_calls = new_curtain_calls,
+            "processed match highlights"
+        );
+        Ok(created_clips)
+    }
+
+    async fn ensure_demo_fixture_mp4(&self) -> Result<PathBuf> {
+        let fixture_mp4 = self.library_dir.join("fixtures").join("demo_jhin_match.mp4");
+        if !fixture_mp4.is_file() {
+            SyntheticFixtureGenerator::generate_jhin_match_fixture(&self.sidecar, &fixture_mp4)
+                .await?;
+        }
+        Ok(fixture_mp4)
+    }
+
+    async fn create_sample_edited_montage_fixture(&self) -> Result<PathBuf> {
+        let fixture_mp4 = self.ensure_demo_fixture_mp4().await?;
+        let tmp_dir = self.library_dir.join("fixtures");
+        let seg1_raw = tmp_dir.join("sample_seg1_raw.mp4");
+        let seg2_raw = tmp_dir.join("sample_seg2_raw.mp4");
+        let seg1_short = tmp_dir.join("sample_seg1_short.mp4");
+        let seg2_short = tmp_dir.join("sample_seg2_short.mp4");
+        let sample_montage = tmp_dir.join("sample_edited_montage.mp4");
+
+        MediaRenderer::extract_raw_slice(&self.sidecar, &fixture_mp4, 3.0, 4.5, &seg1_raw).await?;
+        MediaRenderer::extract_raw_slice(&self.sidecar, &fixture_mp4, 14.0, 4.5, &seg2_raw).await?;
+
+        let music = self.pick_music_path(&[PlayTag::CurtainCall])?;
+        let opts1 = RenderShortOptions {
+            is_curtain_call: false,
+            watermark_enabled: true,
+            ..Default::default()
+        };
+        let opts2 = RenderShortOptions {
+            is_curtain_call: true,
+            watermark_enabled: true,
+            ..Default::default()
+        };
+        MediaRenderer::render_single_short(&self.sidecar, &seg1_raw, &seg1_short, &opts1).await?;
+        MediaRenderer::render_single_short(&self.sidecar, &seg2_raw, &seg2_short, &opts2).await?;
+
+        MediaRenderer::render_sniper_montage(
+            &self.sidecar,
+            &[seg1_short, seg2_short],
+            music.as_deref(),
+            &sample_montage,
+            0.65,
+            0.45,
+            true,
+        )
+        .await?;
+        Ok(sample_montage)
+    }
+
+    fn pick_music_path(&self, tags: &[PlayTag]) -> Result<Option<PathBuf>> {
+        let tracks = self.db.list_music_tracks()?;
+        if tracks.is_empty() {
+            return Ok(None);
+        }
+        let want_sniper = tags.contains(&PlayTag::CurtainCall);
+        let picked = tracks
+            .iter()
+            .find(|t| {
+                let p = Path::new(&t.file_path);
+                p.is_file()
+                    && (!want_sniper || t.category.to_ascii_lowercase().contains("sniper"))
+            })
+            .or_else(|| tracks.iter().find(|t| Path::new(&t.file_path).is_file()));
+        Ok(picked.map(|t| PathBuf::from(&t.file_path)))
+    }
+
+    fn refresh_queue_reel_urls(&self) -> Result<()> {
+        let clips = self.db.list_clips(&ClipFilter::default())?;
+        let urls = collect_queue_reel_urls(&clips);
+        self.overlay.update_state(|st| {
+            st.queue_reel_urls = urls;
+        });
+        Ok(())
+    }
+
+    fn emit_overlay_updated(&self) {
+        let st = self.overlay.current_state();
+        self.emit_event("overlay:updated", &st);
+    }
+
+    fn emit_overlay_and_dashboard(&self) {
+        self.emit_overlay_updated();
+        if let Some(handle) = self.app_handle.lock().as_ref() {
+            use tauri::Emitter;
+            if let (Ok(settings), Ok(clips), Ok(montages)) = (
+                self.db.get_settings(),
+                self.db.list_clips(&ClipFilter::default()),
+                self.db.list_montages(),
+            ) {
+                let dash = DashboardState {
+                    settings,
+                    overlay: self.overlay.current_state(),
+                    overlay_url: self.overlay.overlay_url(),
+                    clips_count: clips.len(),
+                    montages_count: montages.len(),
+                    ffmpeg_encoder: "auto".to_string(),
+                    last_flight_log_path: self.last_flight_log_path.lock().clone(),
+                };
+                let _ = handle.emit("dashboard:updated", dash);
+            }
+        }
+    }
+
+    fn emit_event<T: serde::Serialize + Clone>(&self, event_name: &str, payload: &T) {
+        if let Some(handle) = self.app_handle.lock().as_ref() {
+            use tauri::Emitter;
+            if let Err(err) = handle.emit(event_name, payload.clone()) {
+                debug!("failed emitting tauri event {event_name}: {err}");
+            }
+        }
+    }
+}
+
+fn ensure_library_dirs(root: &Path) -> Result<()> {
+    for sub in [
+        "raw",
+        "shorts",
+        "thumbs",
+        "montages",
+        "recovered",
+        "music",
+        "flights",
+        "fixtures",
+    ] {
+        std::fs::create_dir_all(root.join(sub))?;
+    }
+    Ok(())
+}
+
+fn collect_queue_reel_urls(clips: &[ClipRecord]) -> Vec<String> {
+    clips
+        .iter()
+        .filter_map(|c| c.rendered_media_url.clone())
+        .take(8)
+        .collect()
+}
+
+fn coalesce_candidates(raw: Vec<CandidateEvent>) -> Vec<CandidateEvent> {
+    let mut merged: Vec<CandidateEvent> = Vec::new();
+    for ev in raw {
+        // Merge Multikill emitted within 2.0s of an existing ChampionKill at the same fight moment.
+        if let Some(prev) = merged
+            .iter_mut()
+            .find(|p| (p.event_time_sec - ev.event_time_sec).abs() <= 2.0)
+        {
+            for tag in ev.tags {
+                if !prev.tags.contains(&tag) {
+                    prev.tags.push(tag);
+                }
+            }
+            if prev.victim_champion.is_none() {
+                prev.victim_champion = ev.victim_champion;
+            }
+            if let Some(ks) = ev.kill_streak {
+                prev.kill_streak = Some(prev.kill_streak.map_or(ks, |cur| cur.max(ks)));
+            }
+            prev.min_hp_pct_window = prev.min_hp_pct_window.min(ev.min_hp_pct_window);
+            prev.is_fourth_kill_milestone |= ev.is_fourth_kill_milestone;
+        } else {
+            merged.push(ev);
+        }
+    }
+    merged
+}
+
+fn unix_ms() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
+}
