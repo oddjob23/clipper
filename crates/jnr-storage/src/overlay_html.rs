@@ -139,48 +139,9 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
       display: block;
     }
 
-    .hud-rec-group {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding-right: 10px;
-      border-right: 1px solid rgba(148, 163, 255, 0.2);
-    }
-
-    .status-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 999px;
-      background: #475569;
-      transition: background-color 0.25s ease, box-shadow 0.25s ease;
-    }
-
-    .status-dot.connected {
-      background: var(--emerald);
-      box-shadow: 0 0 10px rgba(34, 197, 94, 0.8);
-    }
-
-    .status-dot.recording {
-      background: var(--crimson);
-      box-shadow: 0 0 12px rgba(244, 63, 94, 0.95);
-      animation: recPulse 1.35s ease-in-out infinite;
-    }
-
     @keyframes recPulse {
       0%, 100% { opacity: 1; transform: scale(1); }
       50% { opacity: 0.42; transform: scale(0.82); }
-    }
-
-    .rec-label {
-      font-size: 11px;
-      font-weight: 800;
-      letter-spacing: 0.12em;
-      color: var(--text-muted);
-      transition: color 0.25s ease;
-    }
-
-    .rec-label.recording {
-      color: #fda4af;
     }
 
     .hud-text {
@@ -238,10 +199,6 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
 
     .hud-metric-val.cyan {
       color: #67e8f9;
-    }
-
-    .hud-metric-val.rose {
-      color: #fda4af;
     }
 
     /* 2. Top-Center Kinetic Milestone Alert Banner */
@@ -585,19 +542,12 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
         <div class="hud-emblem-wrap">
           <img class="hud-emblem-img" src="/overlay-assets/hud-emblem.png" alt="HUD Emblem" />
         </div>
-        <div class="hud-rec-group">
-          <span class="status-dot" id="dot-riot" title="Riot Live Client"></span>
-          <span class="status-dot" id="dot-obs" title="OBS Recording"></span>
-          <span class="rec-label" id="rec-label">OBS</span>
-        </div>
         <div class="hud-text" id="hud-text">
           <span class="hud-champ">LIVE</span>
           <span class="hud-sep"></span>
           <span class="hud-metric"><span class="hud-metric-label">KDA</span><span class="hud-metric-val">0 / 0 / 0</span></span>
           <span class="hud-sep"></span>
           <span class="hud-metric"><span class="hud-metric-label">W-L</span><span class="hud-metric-val cyan">0W - 0L</span></span>
-          <span class="hud-sep"></span>
-          <span class="hud-metric"><span class="hud-metric-label">CLIPS</span><span class="hud-metric-val rose">0</span></span>
         </div>
       </div>
     </div>
@@ -636,7 +586,7 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
       </div>
       <div class="reel-footer">
         <span>@jnrgames1</span>
-        <span class="reel-counter" id="reel-counter">1 / 1</span>
+        <span class="reel-counter">HIGHLIGHTS</span>
       </div>
     </div>
   </div>
@@ -644,16 +594,12 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
   <script>
     (function () {
       const hudTextEl = document.getElementById("hud-text");
-      const dotRiot = document.getElementById("dot-riot");
-      const dotObs = document.getElementById("dot-obs");
-      const recLabel = document.getElementById("rec-label");
       const alertWrapper = document.getElementById("alert-wrapper");
       const alertTitle = document.getElementById("alert-title");
       const alertSublabel = document.getElementById("alert-sublabel");
       const minimapCover = document.getElementById("minimap-cover");
       const queueReel = document.getElementById("queue-reel");
       const reelVideo = document.getElementById("reel-video");
-      const reelCounter = document.getElementById("reel-counter");
 
       let lastAlertId = null;
       let alertTimer = null;
@@ -681,7 +627,6 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
         if (!currentUrls.length) return;
         currentIndex = ((idx % currentUrls.length) + currentUrls.length) % currentUrls.length;
         const url = currentUrls[currentIndex];
-        reelCounter.textContent = (currentIndex + 1) + " / " + currentUrls.length;
         if (reelVideo.getAttribute("data-src") !== url || currentUrls.length === 1) {
           reelVideo.setAttribute("data-src", url);
           reelVideo.src = url;
@@ -727,23 +672,13 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
         const k = Number(state.current_kills || 0);
         const d = Number(state.current_deaths || 0);
         const a = Number(state.current_assists || 0);
-        const clips = Number(state.curtain_call_snipes_today || 0);
 
         hudTextEl.innerHTML =
           '<span class="hud-champ">' + champ + '</span>' +
           '<span class="hud-sep"></span>' +
           '<span class="hud-metric"><span class="hud-metric-label">KDA</span><span class="hud-metric-val">' + k + ' / ' + d + ' / ' + a + '</span></span>' +
           '<span class="hud-sep"></span>' +
-          '<span class="hud-metric"><span class="hud-metric-label">W-L</span><span class="hud-metric-val cyan">' + wins + 'W - ' + losses + 'L</span></span>' +
-          '<span class="hud-sep"></span>' +
-          '<span class="hud-metric"><span class="hud-metric-label">CLIPS</span><span class="hud-metric-val rose">' + clips + '</span></span>';
-
-        dotRiot.classList.toggle("connected", Boolean(state.riot_connected));
-        const recording = Boolean(state.obs_recording);
-        dotObs.classList.toggle("recording", recording);
-        dotObs.classList.toggle("connected", Boolean(state.obs_connected) && !recording);
-        recLabel.classList.toggle("recording", recording);
-        recLabel.textContent = recording ? "REC" : "OBS";
+          '<span class="hud-metric"><span class="hud-metric-label">W-L</span><span class="hud-metric-val cyan">' + wins + 'W - ' + losses + 'L</span></span>';
 
         const showMinimap = Boolean(state.in_active_match) && Boolean(state.show_minimap_cover);
         minimapCover.classList.toggle("visible", showMinimap);
