@@ -65,7 +65,13 @@ async fn full_e2e_jhin_pipeline_montage_and_edited_short_recovery() {
 
     // Verify apply_clip_template (CleanVertical) & update_clip_metadata round-trip.
     let recut = coordinator
-        .apply_clip_template(&cait_clip.id, jnr_types::EditTemplate::CleanVertical)
+        .apply_clip_template(
+            &cait_clip.id,
+            jnr_types::EditTemplate::CleanVertical,
+            None,
+            None,
+            None,
+        )
         .await
         .expect("apply CleanVertical template");
     assert_eq!(recut.edit_template, jnr_types::EditTemplate::CleanVertical);
@@ -116,6 +122,34 @@ async fn full_e2e_jhin_pipeline_montage_and_edited_short_recovery() {
         .await
         .expect("get_audio_waveform");
     assert_eq!(wave.peaks.len(), 120);
+
+    // Verify extract_audio_from_source (from local MP4) + delete_music_track round-trip.
+    let cait_rendered = recut
+        .rendered_short_path
+        .as_deref()
+        .expect("recut path")
+        .to_string();
+    let extracted_track = coordinator
+        .extract_audio_from_source(
+            cait_rendered,
+            "Extracted Test Cut".to_string(),
+            "Extracted".to_string(),
+        )
+        .await
+        .expect("extract_audio_from_source");
+    assert!(Path::new(&extracted_track.file_path).is_file());
+    assert!(extracted_track.duration_sec > 0.5);
+    coordinator
+        .delete_music_track(&extracted_track.id)
+        .expect("delete_music_track");
+    assert!(
+        coordinator
+            .db
+            .get_music_track(&extracted_track.id)
+            .expect("get deleted extracted track")
+            .is_none(),
+        "extracted track should be removed after delete_music_track"
+    );
 
     // Verify Curtain Call detection upgraded Ezreal/Thresh clips.
     let curtain_clips: Vec<_> = sim_res
@@ -382,7 +416,7 @@ async fn seed_diverse_real_jnrgames1_library() {
                 "Cait WANTED to 1v1?! — Low-HP Bot Duel".to_string(),
             );
             let _ = coordinator
-                .apply_clip_template(&clip.id, jnr_types::EditTemplate::ClutchImpact)
+                .apply_clip_template(&clip.id, jnr_types::EditTemplate::ClutchImpact, None, None, None)
                 .await;
         } else if clip.raw_clip_path.contains("rec_c009c839") {
             let (enemy, tags, title) = &part19_targets[sniper_idx.min(part19_targets.len() - 1)];
@@ -418,7 +452,7 @@ async fn seed_diverse_real_jnrgames1_library() {
     // Ensure at least one clip uses CleanVertical so all 4 EditTemplates exist in DB.
     if let Some(last) = sim.clips.last() {
         let _ = coordinator
-            .apply_clip_template(&last.id, jnr_types::EditTemplate::CleanVertical)
+            .apply_clip_template(&last.id, jnr_types::EditTemplate::CleanVertical, None, None, None)
             .await;
     }
 
@@ -432,4 +466,145 @@ async fn seed_diverse_real_jnrgames1_library() {
             && final_clips.iter().any(|c| c.tags.contains(&PlayTag::CurtainCall)),
         "expected diverse play types in library"
     );
+}
+
+#[tokio::test]
+#[ignore = "generates playable raw-to-short and studio-editor demos with @jnrgames1 audio"]
+async fn generate_raw_and_editor_demos() {
+    use jnr_media::{FfmpegSidecar, MediaRenderer, RenderShortOptions, StudioEditorEngine};
+    use jnr_types::{
+        EditTemplate, EditorAspectMode, EditorCaption, EditorCaptionPosition, EditorProject,
+        EditorSegment, EditorSegmentFx, PanKeyframe,
+    };
+    use std::path::PathBuf;
+
+    let demos_dir = PathBuf::from(
+        "/Users/milos-dev/.gemini/antigravity/brain/6b2988e6-5b0e-4c13-af8c-a70a3c0a4312/demos",
+    );
+    let exports_dir = dirs::video_dir()
+        .expect("video_dir")
+        .join("ClipperJhinLibrary/exports");
+    let raw_clip = demos_dir.join("demo_0_raw_gameplay.mp4");
+    assert!(raw_clip.is_file(), "demo_0_raw_gameplay.mp4 missing");
+
+    let track1 = PathBuf::from(
+        "/Users/milos-dev/Movies/ClipperJhinLibrary/music/jnr_track_1_sniper_pt19.mp3",
+    );
+    let track2 = PathBuf::from(
+        "/Users/milos-dev/Movies/ClipperJhinLibrary/music/jnr_track_2_sniper_pt18.mp3",
+    );
+    assert!(track1.is_file() && track2.is_file(), "extracted music tracks missing");
+
+    let sidecar = FfmpegSidecar::discover(None).expect("discover ffmpeg");
+
+    // Demo 1: Raw 16:9 clip -> Auto-Edited Ready-to-Publish 9:16 Short (MediaRenderer)
+    let demo1_out = demos_dir.join("demo_1_auto_ready_short.mp4");
+    let dur1 = MediaRenderer::render_single_short(
+        &sidecar,
+        &raw_clip,
+        &demo1_out,
+        &RenderShortOptions {
+            trim_start_sec: 0.4,
+            trim_end_sec: 10.6,
+            pan_keyframes: vec![
+                PanKeyframe {
+                    time_sec: 0.0,
+                    center_x_norm: 0.5,
+                },
+                PanKeyframe {
+                    time_sec: 5.5,
+                    center_x_norm: 0.56,
+                },
+            ],
+            is_curtain_call: true,
+            watermark_enabled: true,
+            preserve_original_audio: false,
+            music_track_path: Some(track1),
+            game_audio_volume: 0.35,
+            music_audio_volume: 0.90,
+            edit_template: EditTemplate::SniperPunch,
+        },
+    )
+    .await
+    .expect("render demo 1 auto ready short");
+    std::fs::copy(&demo1_out, exports_dir.join("demo_1_auto_ready_short.mp4"))
+        .expect("copy demo 1 to exports");
+    println!("DEMO_1={:?} dur={:.2}s", demo1_out, dur1);
+
+    // Demo 2: Same Raw clip -> Edited through Studio Editor 3-segment timeline + PNG captions + Track 2
+    let demo2_out = demos_dir.join("demo_2_studio_editor_short.mp4");
+    let raw_src = raw_clip.to_string_lossy().to_string();
+    let project = EditorProject {
+        title: "Caitlyn 1v1 Studio Edit (@jnrgames1)".to_string(),
+        segments: vec![
+            EditorSegment {
+                id: "seg-1".to_string(),
+                clip_id: "demo-raw-caitlyn".to_string(),
+                source_path: raw_src.clone(),
+                in_sec: 0.4,
+                out_sec: 3.8,
+                speed: 1.0,
+                fx: EditorSegmentFx::Vignette,
+                pan_x_norm: 0.5,
+            },
+            EditorSegment {
+                id: "seg-2".to_string(),
+                clip_id: "demo-raw-caitlyn".to_string(),
+                source_path: raw_src.clone(),
+                in_sec: 3.8,
+                out_sec: 7.4,
+                speed: 0.75,
+                fx: EditorSegmentFx::ZoomPunch,
+                pan_x_norm: 0.5,
+            },
+            EditorSegment {
+                id: "seg-3".to_string(),
+                clip_id: "demo-raw-caitlyn".to_string(),
+                source_path: raw_src,
+                in_sec: 7.4,
+                out_sec: 10.6,
+                speed: 1.2,
+                fx: EditorSegmentFx::FlashCut,
+                pan_x_norm: 0.5,
+            },
+        ],
+        captions: vec![
+            EditorCaption {
+                id: "cap-1".to_string(),
+                text: "CAIT WANTED TO 1V1".to_string(),
+                start_sec: 0.5,
+                end_sec: 3.3,
+                position: EditorCaptionPosition::Top,
+            },
+            EditorCaption {
+                id: "cap-2".to_string(),
+                text: "IN CARNAGE I BLOOM".to_string(),
+                start_sec: 4.0,
+                end_sec: 7.8,
+                position: EditorCaptionPosition::Bottom,
+            },
+        ],
+        music_track_id: Some("jnr-track-sniper-pt18".to_string()),
+        music_offset_sec: 2.0,
+        game_audio_volume: 0.3,
+        music_audio_volume: 0.92,
+        fade_out_music: true,
+        aspect_mode: EditorAspectMode::BlurBackdrop,
+        watermark_enabled: true,
+    };
+
+    let work_dir = demos_dir.join(".tmp_render");
+    let dur2 = StudioEditorEngine::render_editor_project(
+        &sidecar,
+        &project,
+        Some(&track2),
+        &demo2_out,
+        &work_dir,
+    )
+    .await
+    .expect("render demo 2 studio editor short");
+    let _ = std::fs::remove_dir_all(&work_dir);
+    std::fs::copy(&demo2_out, exports_dir.join("demo_2_studio_editor_short.mp4"))
+        .expect("copy demo 2 to exports");
+    println!("DEMO_2={:?} dur={:.2}s", demo2_out, dur2);
 }

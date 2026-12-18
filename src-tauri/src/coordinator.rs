@@ -382,6 +382,9 @@ impl StudioCoordinator {
         &self,
         clip_id: &str,
         edit_template: EditTemplate,
+        music_track_id: Option<String>,
+        trim_start_sec: Option<f64>,
+        trim_end_sec: Option<f64>,
     ) -> Result<ClipRecord> {
         let clip = self
             .db
@@ -398,17 +401,45 @@ impl StudioCoordinator {
             );
         }
 
+        let requested_start = trim_start_sec
+            .filter(|v| v.is_finite())
+            .unwrap_or(clip.trim_start_sec);
+        let requested_end = trim_end_sec
+            .filter(|v| v.is_finite())
+            .unwrap_or(clip.trim_end_sec);
+
         let max_start = (raw_info.duration_sec - 0.5).max(0.0);
-        let safe_start = clip.trim_start_sec.max(0.0).min(max_start);
+        let safe_start = requested_start.max(0.0).min(max_start);
         let min_end = (safe_start + 0.5).min(raw_info.duration_sec);
-        let safe_end = clip
-            .trim_end_sec
+        let safe_end = requested_end
             .max(min_end)
             .min(raw_info.duration_sec.max(min_end));
 
         let short_rel = format!("shorts/{clip_id}.mp4");
         let short_path = self.library_dir.join(&short_rel);
-        let music_path = self.pick_music_path(&clip.tags)?;
+
+        let (music_track_path, preserve_original_audio) = match music_track_id.as_deref() {
+            Some(tid) if tid.trim().is_empty() => (None, true),
+            Some(tid) => {
+                let track = self
+                    .db
+                    .get_music_track(tid.trim())?
+                    .with_context(|| format!("audio track `{tid}` not found"))?;
+                let path = PathBuf::from(&track.file_path);
+                if !path.is_file() {
+                    bail!("audio track file missing on disk: {}", path.display());
+                }
+                (Some(path), false)
+            }
+            None => {
+                let default_music = if clip.preserve_original_audio && clip.is_recovered_from_short {
+                    None
+                } else {
+                    self.pick_music_path(&clip.tags)?
+                };
+                (default_music, clip.preserve_original_audio)
+            }
+        };
 
         let opts = RenderShortOptions {
             trim_start_sec: safe_start,
@@ -416,12 +447,8 @@ impl StudioCoordinator {
             pan_keyframes: clip.pan_keyframes.clone(),
             is_curtain_call: clip.tags.contains(&PlayTag::CurtainCall),
             watermark_enabled: settings.watermark_enabled,
-            preserve_original_audio: clip.preserve_original_audio,
-            music_track_path: if clip.preserve_original_audio && clip.is_recovered_from_short {
-                None
-            } else {
-                music_path
-            },
+            preserve_original_audio,
+            music_track_path,
             game_audio_volume: settings.game_audio_volume,
             music_audio_volume: settings.music_audio_volume,
             edit_template,
@@ -432,6 +459,16 @@ impl StudioCoordinator {
         let cache_bust = unix_ms();
         let media_url = format!("{}?v={cache_bust}", self.overlay.media_url_for(&short_rel));
 
+        if trim_start_sec.is_some() || trim_end_sec.is_some() {
+            self.db.update_clip_trim(
+                clip_id,
+                safe_start,
+                safe_end,
+                Some(&short_path.to_string_lossy()),
+                Some(&media_url),
+                rendered_dur,
+            )?;
+        }
         self.db.update_clip_template(
             clip_id,
             edit_template,
@@ -917,7 +954,193 @@ impl StudioCoordinator {
             beat_drop_offset_sec: 4.0,
         };
         self.db.upsert_music_track(&track)?;
+        self.emit_event("tracks:updated", &track);
         Ok(track)
+    }
+
+    /// Extracts a clean normalized MP3 track from either a YouTube/media URL (via `yt-dlp`)
+    /// or a local video/audio file (e.g. a friend's past montage) and adds it to Audio Library.
+    pub async fn extract_audio_from_source(
+        &self,
+        source: String,
+        name: String,
+        category: String,
+    ) -> Result<MusicTrack> {
+        let trimmed = source.trim();
+        if trimmed.is_empty() {
+            bail!("Provide a YouTube URL or local video/audio file path.");
+        }
+
+        let music_dir = self.library_dir.join("music");
+        tokio::fs::create_dir_all(&music_dir).await?;
+        let id = format!("track_{}", &Uuid::new_v4().simple().to_string()[..8]);
+
+        let lower = trimmed.to_ascii_lowercase();
+        let (input_path, temp_download_path, yt_title): (PathBuf, Option<PathBuf>, Option<String>) =
+            if lower.starts_with("http://") || lower.starts_with("https://") {
+                let yt_dlp_bin = find_yt_dlp_binary().context(
+                    "yt-dlp was not found on this machine. Install it with `brew install yt-dlp` (macOS) or `winget install yt-dlp` (Windows).",
+                )?;
+                let tmp_template = music_dir.join(format!(".tmp_{id}.%(ext)s"));
+                let mut cmd = jnr_media::new_command(&yt_dlp_bin);
+                cmd.arg("--no-playlist")
+                    .arg("--no-progress")
+                    .args([
+                        "-f",
+                        "ba/b",
+                        "--print",
+                        "title:%(title)s",
+                        "--print",
+                        "path:%(filepath)s",
+                        "--print",
+                        "after_move:path:%(filepath)s",
+                        "-o",
+                    ])
+                    .arg(&tmp_template)
+                    .arg(trimmed)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::piped());
+
+                let out = cmd
+                    .output()
+                    .await
+                    .with_context(|| format!("failed to launch {}", yt_dlp_bin.display()))?;
+                if !out.status.success() {
+                    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                    bail!("yt-dlp failed ({:?}): {stderr}", out.status.code());
+                }
+
+                let stdout = String::from_utf8_lossy(&out.stdout);
+                let title = stdout
+                    .lines()
+                    .find_map(|line| line.trim().strip_prefix("title:"))
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string);
+                let dl_path = stdout
+                    .lines()
+                    .rev()
+                    .filter_map(|line| line.trim().strip_prefix("path:"))
+                    .map(|p| PathBuf::from(p.trim()))
+                    .find(|p| p.is_file())
+                    .with_context(|| {
+                        format!("yt-dlp did not output an audio/video file ({})", stdout.trim())
+                    })?;
+                (dl_path.clone(), Some(dl_path), title)
+            } else {
+                let local = PathBuf::from(trimmed);
+                if !local.is_file() {
+                    bail!("source media file not found: {}", local.display());
+                }
+                (local, None, None)
+            };
+
+        let src_info = self.sidecar.probe_media(&input_path).await?;
+        if !src_info.has_audio {
+            if let Some(ref tmp) = temp_download_path {
+                let _ = tokio::fs::remove_file(tmp).await;
+            }
+            bail!(
+                "source media has no audio stream: {}",
+                input_path.display()
+            );
+        }
+
+        let dest_rel = format!("music/{id}.mp3");
+        let dest_path = self.library_dir.join(&dest_rel);
+        let extract_result = self
+            .sidecar
+            .run_ffmpeg([
+                "-y",
+                "-i",
+                &input_path.to_string_lossy(),
+                "-vn",
+                "-ac",
+                "2",
+                "-ar",
+                "44100",
+                "-af",
+                "loudnorm=I=-14:TP=-1.5:LRA=11",
+                "-c:a",
+                "libmp3lame",
+                "-b:a",
+                "192k",
+                &dest_path.to_string_lossy(),
+            ])
+            .await;
+
+        if let Some(ref tmp) = temp_download_path {
+            let _ = tokio::fs::remove_file(tmp).await;
+        }
+        extract_result
+            .with_context(|| format!("failed extracting audio into {}", dest_path.display()))?;
+
+        let info = self.sidecar.probe_media(&dest_path).await?;
+        let duration = info.duration_sec.max(0.5);
+        let beat_drop_offset_sec =
+            match StudioEditorEngine::extract_audio_peaks(&self.sidecar, &id, &dest_path, 40).await
+            {
+                Ok(wave) if wave.peaks.len() >= 6 => {
+                    let start_idx = (wave.peaks.len() / 10).max(1);
+                    let end_idx = ((wave.peaks.len() * 45) / 100).max(start_idx + 1);
+                    let mut best_idx = start_idx;
+                    let mut best_jump = 0.0_f32;
+                    for i in start_idx..end_idx.min(wave.peaks.len()) {
+                        let jump = wave.peaks[i] - wave.peaks[i - 1];
+                        if jump > best_jump {
+                            best_jump = jump;
+                            best_idx = i;
+                        }
+                    }
+                    let raw_sec = (best_idx as f64 / wave.peaks.len() as f64) * duration;
+                    raw_sec.clamp(1.0, (duration * 0.45).max(1.0))
+                }
+                _ => 2.5_f64.min((duration * 0.45).max(0.5)),
+            };
+
+        let resolved_name = if !name.trim().is_empty() {
+            name.trim().to_string()
+        } else if let Some(title) = yt_title {
+            title.split('#').next().unwrap_or(&title).trim().to_string()
+        } else {
+            input_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("Extracted Track")
+                .to_string()
+        };
+
+        let track = MusicTrack {
+            id,
+            name: resolved_name,
+            file_path: dest_path.to_string_lossy().to_string(),
+            media_url: Some(self.overlay.media_url_for(&dest_rel)),
+            category: if category.trim().is_empty() {
+                "Extracted".to_string()
+            } else {
+                category.trim().to_string()
+            },
+            duration_sec: duration,
+            beat_drop_offset_sec,
+        };
+        self.db.upsert_music_track(&track)?;
+        self.emit_event("tracks:updated", &track);
+        Ok(track)
+    }
+
+    pub fn delete_music_track(&self, track_id: &str) -> Result<()> {
+        let removed = self.db.delete_music_track(track_id)?;
+        if let Some(track) = removed {
+            let music_dir = self.library_dir.join("music");
+            let file_path = PathBuf::from(&track.file_path);
+            if file_path.starts_with(&music_dir) {
+                let _ = std::fs::remove_file(&file_path);
+            }
+            self.emit_event("tracks:updated", &track_id);
+        }
+        Ok(())
     }
 
     pub fn update_settings(&self, settings: AppSettings) -> Result<AppSettings> {
