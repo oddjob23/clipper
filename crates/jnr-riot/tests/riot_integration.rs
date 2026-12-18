@@ -395,3 +395,112 @@ async fn objective_steal_and_offline_match_end_from_flight_log() {
     poller_handle.shutdown().await.expect("shutdown poller");
     let _ = std::fs::remove_dir_all(&temp_dir);
 }
+
+#[test]
+fn generates_youtube_stream_chapters_with_vod_offset() {
+    let temp_dir = temp_test_dir("jnr-riot-chapters");
+    let jsonl_path = temp_dir.join("stream_telemetry.jsonl");
+    let mut recorder = FlightRecorder::new(&jsonl_path).expect("open flight recorder");
+
+    let base_ms = 1_735_000_000_000_i64;
+    let make_payload = |gt: f64, hp: f64, events: serde_json::Value| {
+        json!({
+            "activePlayer": {
+                "championStats": { "currentHealth": hp, "maxHealth": 1000.0 },
+                "riotId": "JNR#EUW",
+                "riotIdGameName": "JNR",
+                "summonerName": "JNR#EUW"
+            },
+            "allPlayers": [
+                {
+                    "championName": "Jhin",
+                    "skinID": 1,
+                    "skinName": "High Noon Jhin",
+                    "riotId": "JNR#EUW",
+                    "riotIdGameName": "JNR",
+                    "summonerName": "JNR#EUW",
+                    "scores": { "kills": 1, "deaths": 0, "assists": 0 }
+                },
+                {
+                    "championName": "Caitlyn",
+                    "summonerName": "CaitBot"
+                }
+            ],
+            "events": { "Events": events },
+            "gameData": { "gameTime": gt }
+        })
+    };
+
+    recorder
+        .append_frame(&FlightFrame {
+            recorded_at_ms: base_ms,
+            game_time_sec: 12.0,
+            payload: make_payload(
+                12.0,
+                1000.0,
+                json!([{ "EventID": 0, "EventName": "GameStart", "EventTime": 0.0 }]),
+            ),
+        })
+        .expect("append start frame");
+    recorder
+        .append_frame(&FlightFrame {
+            recorded_at_ms: base_ms + 95_000,
+            game_time_sec: 107.0,
+            payload: make_payload(
+                107.0,
+                180.0,
+                json!([
+                    {
+                        "EventID": 1,
+                        "EventName": "ChampionKill",
+                        "EventTime": 107.0,
+                        "KillerName": "JNR#EUW",
+                        "VictimName": "CaitBot",
+                        "Assisters": []
+                    }
+                ]),
+            ),
+        })
+        .expect("append kill frame");
+    recorder
+        .append_frame(&FlightFrame {
+            recorded_at_ms: base_ms + 160_000,
+            game_time_sec: 172.0,
+            payload: make_payload(
+                172.0,
+                950.0,
+                json!([
+                    {
+                        "EventID": 2,
+                        "EventName": "GameEnd",
+                        "EventTime": 172.0,
+                        "Result": "Win"
+                    }
+                ]),
+            ),
+        })
+        .expect("append end frame");
+
+    let (chapters, youtube_text, total_matches, total_highlights) =
+        jnr_riot::generate_chapters_from_flight_log(&jsonl_path, 180.0)
+            .expect("generate chapters from log");
+
+    assert_eq!(total_matches, 1);
+    assert_eq!(total_highlights, 1);
+    assert!(chapters.len() >= 4, "expected Lobby + MatchStart + Kill + Victory");
+    assert_eq!(chapters[0].timestamp_label, "00:00");
+    assert!(chapters[0].title.contains("Lobby"));
+    assert_eq!(chapters[1].timestamp_label, "03:00");
+    assert!(chapters[1].title.contains("High Noon Jhin"));
+    assert!(youtube_text.contains("Low-HP Clutch vs Caitlyn"));
+    assert!(youtube_text.contains("Game 1 — Victory"));
+
+    for win in chapters.windows(2) {
+        assert!(
+            win[1].offset_sec - win[0].offset_sec >= 10.0,
+            "YouTube chapters must be spaced >= 10s apart"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&temp_dir);
+}

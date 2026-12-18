@@ -177,6 +177,19 @@ async fn full_e2e_jhin_pipeline_montage_and_edited_short_recovery() {
     let cleared_state = coordinator.dismiss_instant_replay();
     assert!(cleared_state.instant_replay.is_none());
 
+    // Verify #9 Auto YouTube Stream Chapters generation from recorded flight telemetry.
+    let chapters_res = coordinator
+        .generate_stream_chapters(None, Some(180.0))
+        .expect("generate_stream_chapters");
+    assert!(chapters_res.total_matches >= 1);
+    assert!(chapters_res.chapters.len() >= 3);
+    assert!(
+        chapters_res.youtube_text.starts_with("00:00"),
+        "YouTube chapters must start at 00:00: {}",
+        chapters_res.youtube_text
+    );
+    assert!(Path::new(&chapters_res.output_path).is_file());
+
     // Verify Curtain Call detection upgraded Ezreal/Thresh clips.
     let curtain_clips: Vec<_> = sim_res
         .clips

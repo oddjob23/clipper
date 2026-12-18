@@ -8,7 +8,7 @@ use jnr_types::{
     AppSettings, AudioWaveformPeaks, ClipFilter, ClipRecord, CoverExportResult, DashboardState,
     DemoSimResult, EditTemplate, EditorExportResult, EditorProject, MontageRecord, MontageRequest,
     MusicTrack, ObsStatus, OverlaySkinTheme, OverlayState, PlayTag, ProxyMediaResult,
-    RecoveredShortImportResult,
+    RecoveredShortImportResult, StreamChaptersResult,
 };
 use tauri::State;
 
@@ -299,6 +299,18 @@ fn dismiss_instant_replay(state: State<'_, AppState>) -> OverlayState {
 }
 
 #[tauri::command]
+fn generate_stream_chapters(
+    state: State<'_, AppState>,
+    flight_log_path: Option<String>,
+    vod_offset_sec: Option<f64>,
+) -> Result<StreamChaptersResult, String> {
+    state
+        .coordinator
+        .generate_stream_chapters(flight_log_path, vod_offset_sec)
+        .map_err(to_cmd_err)
+}
+
+#[tauri::command]
 fn trigger_test_overlay_alert(
     state: State<'_, AppState>,
     kind: String,
@@ -408,6 +420,7 @@ pub fn run() {
             export_clip_cover,
             trigger_instant_replay,
             dismiss_instant_replay,
+            generate_stream_chapters,
             run_demo_match_simulation,
             replay_flight_recording,
         ])

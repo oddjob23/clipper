@@ -20,6 +20,8 @@ import type {
   PlayTag,
   ProxyMediaResult,
   RecoveredShortImportResult,
+  StreamChapter,
+  StreamChaptersResult,
 } from "../types/contracts";
 
 export interface OverlaySkinThemeOption {
@@ -1190,6 +1192,87 @@ export async function dismissInstantReplay(): Promise<OverlayState> {
   mockStore.dashboard.overlay.instant_replay = null;
   emitMockEvent("overlay:updated", mockStore.dashboard.overlay);
   return structuredClone(mockStore.dashboard.overlay);
+}
+
+function formatYtTimeMock(offsetSec: number): string {
+  const total = Math.max(0, Math.round(offsetSec));
+  const hrs = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  const mm = String(mins).padStart(2, "0");
+  const ss = String(secs).padStart(2, "0");
+  return hrs > 0 ? `${hrs}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+export async function generateStreamChapters(
+  flightLogPath?: string | null,
+  vodOffsetSec?: number | null
+): Promise<StreamChaptersResult> {
+  if (isTauriRuntime()) {
+    return invoke<StreamChaptersResult>("generate_stream_chapters", {
+      flightLogPath: flightLogPath ?? null,
+      vodOffsetSec: vodOffsetSec ?? null,
+    });
+  }
+  await delay(140);
+  const baseOffset = Math.max(0, vodOffsetSec ?? 0);
+  const skinName =
+    mockStore.dashboard.overlay.active_skin_name ??
+    mockStore.dashboard.settings.last_played_skin_name ??
+    "High Noon Jhin";
+  const chapters: StreamChapter[] = [];
+  if (baseOffset >= 10) {
+    chapters.push({
+      offset_sec: 0,
+      timestamp_label: formatYtTimeMock(0),
+      title: "Stream Start — Lobby",
+      kind: "lobby",
+    });
+  }
+  const gameStart = baseOffset >= 10 ? baseOffset : 0;
+  chapters.push({
+    offset_sec: gameStart,
+    timestamp_label: formatYtTimeMock(gameStart),
+    title: `Game 1 — ${skinName}`,
+    kind: "match_start",
+  });
+  let cursor = baseOffset + 195;
+  const sampleClips = mockStore.clips.slice(0, 4);
+  for (const clip of sampleClips) {
+    const enemy = clip.enemy_champion || "Enemy";
+    const title = clip.tags.includes("curtain_call")
+      ? `4th-Shot Curtain Call vs ${enemy}`
+      : clip.tags.includes("clutch_low_hp")
+        ? `Low-HP Clutch vs ${enemy}`
+        : `1v1 Outplay vs ${enemy}`;
+    chapters.push({
+      offset_sec: cursor,
+      timestamp_label: formatYtTimeMock(cursor),
+      title,
+      kind: "highlight",
+    });
+    cursor += 165;
+  }
+  chapters.push({
+    offset_sec: cursor + 90,
+    timestamp_label: formatYtTimeMock(cursor + 90),
+    title: "Game 1 — Victory",
+    kind: "match_end",
+  });
+  const youtubeText = chapters
+    .map((c) => `${c.timestamp_label} ${c.title}`)
+    .join("\n");
+  return {
+    source_flight_log:
+      flightLogPath?.trim() ||
+      mockStore.dashboard.last_flight_log_path ||
+      `${mockStore.dashboard.settings.library_dir}/flights/live_latest.jsonl`,
+    output_path: `${mockStore.dashboard.settings.library_dir}/chapters/latest_stream_chapters.txt`,
+    chapters,
+    youtube_text: youtubeText,
+    total_matches: 1,
+    total_highlights: sampleClips.length,
+  };
 }
 
 export async function subscribeToStudioEvents(

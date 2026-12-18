@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowRightLeft,
+  Check,
   ChevronDown,
+  Copy,
   Eye,
   EyeOff,
   Film,
   Flame,
   History,
   Layers,
+  ListVideo,
   Loader2,
   Palette,
   Play,
@@ -25,6 +28,7 @@ import {
   connectObs,
   dismissInstantReplay,
   formatClipHeading,
+  generateStreamChapters,
   injectObsOverlay,
   isTauriRuntime,
   listObsScenes,
@@ -36,6 +40,7 @@ import {
   triggerTestOverlayAlert,
   updateSettings,
 } from "../lib/bridge";
+import { copyToClipboard } from "../lib/format";
 import type {
   AppSettings,
   ClipRecord,
@@ -43,6 +48,7 @@ import type {
   ObsStatus,
   OverlaySkinTheme,
   OverlayTransition,
+  StreamChaptersResult,
 } from "../types/contracts";
 
 interface ObsOverlaysViewProps {
@@ -88,6 +94,11 @@ export function ObsOverlaysView({
   const stingerTimerRef = useRef<number | null>(null);
   const [replayClipId, setReplayClipId] = useState<string>("");
   const [isTriggeringReplay, setIsTriggeringReplay] = useState(false);
+  const [vodOffsetInput, setVodOffsetInput] = useState("0");
+  const [chaptersResult, setChaptersResult] =
+    useState<StreamChaptersResult | null>(null);
+  const [isGeneratingChapters, setIsGeneratingChapters] = useState(false);
+  const [copiedChapters, setCopiedChapters] = useState(false);
 
   const effectiveReplayClipId =
     replayClipId && clips.some((c) => c.id === replayClipId)
@@ -140,6 +151,39 @@ export function ObsOverlaysView({
       );
     } finally {
       setIsTriggeringReplay(false);
+    }
+  };
+
+  const handleGenerateStreamChapters = async () => {
+    setIsGeneratingChapters(true);
+    try {
+      const parsedOffset = Math.max(0, Number(vodOffsetInput) || 0);
+      const result = await generateStreamChapters(
+        flightPath.trim() || null,
+        parsedOffset
+      );
+      setChaptersResult(result);
+      onNotify(
+        `Generated ${result.chapters.length} YouTube chapters (${result.total_matches} match, ${result.total_highlights} highlights).`
+      );
+    } catch (err) {
+      onNotify(
+        err instanceof Error
+          ? err.message
+          : "Failed to generate stream chapters."
+      );
+    } finally {
+      setIsGeneratingChapters(false);
+    }
+  };
+
+  const handleCopyStreamChapters = async () => {
+    if (!chaptersResult?.youtube_text) return;
+    const ok = await copyToClipboard(chaptersResult.youtube_text);
+    if (ok) {
+      setCopiedChapters(true);
+      onNotify("Copied YouTube chapters to clipboard.");
+      window.setTimeout(() => setCopiedChapters(false), 1800);
     }
   };
   const previewStageRef = useRef<HTMLDivElement | null>(null);
@@ -758,6 +802,125 @@ export function ObsOverlaysView({
                 <span>Hide</span>
               </button>
             </div>
+          </div>
+
+          {/* Feature #9: Auto YouTube Stream Chapters from Riot Telemetry */}
+          <div className="linear-card space-y-3 p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ListVideo
+                  className="h-4 w-4 text-ink-subtle"
+                  aria-hidden="true"
+                />
+                <div>
+                  <h2 className="text-[14px] font-semibold tracking-[-0.01em] text-ink">
+                    YouTube Stream Chapters
+                  </h2>
+                  <p className="text-[11px] text-ink-subtle">
+                    Auto timestamps from Riot telemetry for VOD descriptions
+                  </p>
+                </div>
+              </div>
+              <span className="status-badge tabular-nums shrink-0 whitespace-nowrap">
+                <span
+                  aria-hidden="true"
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    chaptersResult ? "bg-success" : "bg-ink-tertiary"
+                  }`}
+                />
+                {chaptersResult
+                  ? `${chaptersResult.chapters.length} chapters`
+                  : "Ready"}
+              </span>
+            </div>
+
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+              <div className="sm:w-44">
+                <label
+                  htmlFor="obs-chapters-vod-offset"
+                  className="block text-[11px] font-medium text-ink-muted"
+                >
+                  VOD Start Offset (sec)
+                </label>
+                <input
+                  id="obs-chapters-vod-offset"
+                  type="number"
+                  min={0}
+                  step={10}
+                  value={vodOffsetInput}
+                  onChange={(e) => setVodOffsetInput(e.target.value)}
+                  placeholder="0"
+                  className="text-input tabular-nums mt-1 min-h-9 py-1.5 font-mono text-[12px]"
+                />
+              </div>
+
+              <div className="flex flex-1 flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleGenerateStreamChapters}
+                  disabled={isGeneratingChapters}
+                  className="button-primary flex-1 shrink-0 whitespace-nowrap"
+                >
+                  {isGeneratingChapters ? (
+                    <Loader2
+                      className="h-3.5 w-3.5 shrink-0 animate-spin"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <ListVideo
+                      className="h-3.5 w-3.5 shrink-0"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span>Generate Chapters</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleCopyStreamChapters}
+                  disabled={!chaptersResult?.youtube_text}
+                  className="button-secondary shrink-0 whitespace-nowrap disabled:opacity-45"
+                >
+                  {copiedChapters ? (
+                    <>
+                      <Check
+                        className="h-3.5 w-3.5 shrink-0 text-success"
+                        aria-hidden="true"
+                      />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy
+                        className="h-3.5 w-3.5 shrink-0 text-ink-subtle"
+                        aria-hidden="true"
+                      />
+                      <span>Copy for YouTube</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {chaptersResult && (
+              <div className="linear-well space-y-2 p-3">
+                <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-ink tabular-nums">
+                  {chaptersResult.youtube_text}
+                </pre>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2 text-[10px] text-ink-subtle tabular-nums">
+                  <span>
+                    {chaptersResult.total_matches} match ·{" "}
+                    {chaptersResult.total_highlights} highlights
+                  </span>
+                  <span
+                    className="max-w-[220px] truncate font-mono"
+                    title={chaptersResult.output_path}
+                  >
+                    Saved {chaptersResult.output_path.split(/[/\\]/).pop()}
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Collapsible Advanced OBS Options & Flight Replay */}
