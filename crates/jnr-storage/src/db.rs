@@ -525,6 +525,40 @@ impl StorageDb {
         Ok(tracks)
     }
 
+    pub fn get_music_track(&self, id: &str) -> Result<Option<MusicTrack>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT id, name, file_path, media_url, category, duration_sec, beat_drop_offset_sec
+             FROM music_tracks
+             WHERE id = ?1",
+        )?;
+        let mut rows = stmt.query_map(params![id], |row| {
+            Ok(MusicTrack {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                file_path: row.get(2)?,
+                media_url: row.get(3)?,
+                category: row.get(4)?,
+                duration_sec: row.get(5)?,
+                beat_drop_offset_sec: row.get(6)?,
+            })
+        })?;
+        match rows.next() {
+            Some(row) => Ok(Some(row?)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn delete_music_track(&self, id: &str) -> Result<Option<MusicTrack>> {
+        let existing = self.get_music_track(id)?;
+        if existing.is_some() {
+            let conn = self.conn.lock();
+            conn.execute("DELETE FROM music_tracks WHERE id = ?1", params![id])
+                .with_context(|| format!("failed to delete music track {id}"))?;
+        }
+        Ok(existing)
+    }
+
     pub fn upsert_music_track(&self, track: &MusicTrack) -> Result<()> {
         let conn = self.conn.lock();
         conn.execute(

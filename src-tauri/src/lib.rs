@@ -123,6 +123,28 @@ async fn add_music_track(
 }
 
 #[tauri::command]
+async fn extract_audio_from_source(
+    state: State<'_, AppState>,
+    source: String,
+    name: String,
+    category: String,
+) -> Result<MusicTrack, String> {
+    state
+        .coordinator
+        .extract_audio_from_source(source, name, category)
+        .await
+        .map_err(to_cmd_err)
+}
+
+#[tauri::command]
+fn delete_music_track(state: State<'_, AppState>, track_id: String) -> Result<(), String> {
+    state
+        .coordinator
+        .delete_music_track(&track_id)
+        .map_err(to_cmd_err)
+}
+
+#[tauri::command]
 fn update_settings(
     state: State<'_, AppState>,
     settings: AppSettings,
@@ -155,10 +177,19 @@ async fn apply_clip_template(
     state: State<'_, AppState>,
     clip_id: String,
     edit_template: EditTemplate,
+    music_track_id: Option<String>,
+    trim_start_sec: Option<f64>,
+    trim_end_sec: Option<f64>,
 ) -> Result<ClipRecord, String> {
     state
         .coordinator
-        .apply_clip_template(&clip_id, edit_template)
+        .apply_clip_template(
+            &clip_id,
+            edit_template,
+            music_track_id,
+            trim_start_sec,
+            trim_end_sec,
+        )
         .await
         .map_err(to_cmd_err)
 }
@@ -329,6 +360,8 @@ pub fn run() {
             list_montages,
             list_music_tracks,
             add_music_track,
+            extract_audio_from_source,
+            delete_music_track,
             update_settings,
             connect_obs,
             inject_obs_overlay,

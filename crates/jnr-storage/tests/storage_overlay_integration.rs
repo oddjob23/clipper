@@ -189,8 +189,36 @@ fn sqlite_crud_filtering_montage_marking_and_sniper_part_increment() {
         beat_drop_offset_sec: 4.0,
     };
     db.upsert_music_track(&track).expect("upsert_music_track");
+    let fetched_track = db
+        .get_music_track("track-1")
+        .expect("get_music_track")
+        .expect("track-1 present");
+    assert_eq!(fetched_track, track);
     let tracks = db.list_music_tracks().expect("list_music_tracks");
-    assert_eq!(tracks, vec![track]);
+    assert_eq!(tracks, vec![track.clone()]);
+
+    let temp_track = MusicTrack {
+        id: "track-temp-delete".to_string(),
+        name: "Temporary Track".to_string(),
+        file_path: "/tmp/music/temp.mp3".to_string(),
+        media_url: Some("http://127.0.0.1:3844/media/music/temp.mp3".to_string()),
+        category: "Phonk".to_string(),
+        duration_sec: 15.0,
+        beat_drop_offset_sec: 2.5,
+    };
+    db.upsert_music_track(&temp_track)
+        .expect("upsert temp track");
+    let deleted_track = db
+        .delete_music_track("track-temp-delete")
+        .expect("delete_music_track")
+        .expect("deleted track returned");
+    assert_eq!(deleted_track.id, "track-temp-delete");
+    assert!(
+        db.get_music_track("track-temp-delete")
+            .expect("get deleted track")
+            .is_none(),
+        "deleted track must not remain in DB"
+    );
 
     let montage = MontageRecord {
         id: "montage-21".to_string(),
