@@ -383,6 +383,8 @@ pub fn run() {
     let _rt_guard = rt.enter();
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(AppState {
             coordinator: Arc::clone(&coordinator),
         })

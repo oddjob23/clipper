@@ -41,6 +41,8 @@ dirs = "6"
 tempfile = "3"
 tauri = { version = "2", features = [] }
 tauri-build = { version = "2", features = [] }
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
 jnr-types = { path = "crates/jnr-types" }
 jnr-riot = { path = "crates/jnr-riot" }
 jnr-obs = { path = "crates/jnr-obs" }

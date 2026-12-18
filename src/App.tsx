@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Download, Loader2, X } from "lucide-react";
 import { AudioLibraryView } from "./components/AudioLibraryView";
 import { ClipVaultView } from "./components/ClipVaultView";
 import { ObsOverlaysView } from "./components/ObsOverlaysView";
@@ -21,6 +22,11 @@ import {
   runDemoMatchSimulation,
   subscribeToStudioEvents,
 } from "./lib/bridge";
+import {
+  checkForAppUpdate,
+  getCurrentAppVersion,
+  type AvailableAppUpdate,
+} from "./lib/updater";
 import type {
   ClipFilter,
   ClipRecord,
@@ -66,6 +72,16 @@ export function App() {
   const [simulationStage, setSimulationStage] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [appVersion, setAppVersion] = useState("0.1.0");
+  const [availableUpdate, setAvailableUpdate] =
+    useState<AvailableAppUpdate | null>(null);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
+  const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
+  const [isInstallingUpdate, setIsInstallingUpdate] = useState(false);
+  const [updateProgressPct, setUpdateProgressPct] = useState<number | null>(
+    null
+  );
 
   const toastTimerRef = useRef<number | null>(null);
 
@@ -122,6 +138,59 @@ export function App() {
   useEffect(() => {
     void refreshAll();
   }, [refreshAll]);
+
+  useEffect(() => {
+    void getCurrentAppVersion().then((v) => setAppVersion(v));
+    void checkForAppUpdate()
+      .then((found) => {
+        if (found) {
+          setAvailableUpdate(found);
+          setUpdateDismissed(false);
+        }
+      })
+      .catch(() => {
+        // Silent background update check failure (offline or browser mode)
+      });
+  }, []);
+
+  const handleManualCheckUpdates = useCallback(async () => {
+    if (!isTauriRuntime()) {
+      notify("Auto-updates run inside the Windows desktop app.");
+      return;
+    }
+    setIsCheckingUpdate(true);
+    try {
+      const found = await checkForAppUpdate();
+      if (found) {
+        setAvailableUpdate(found);
+        setUpdateDismissed(false);
+        notify(`Clipper v${found.version} is ready to install.`);
+      } else {
+        setAvailableUpdate(null);
+        notify(`Clipper v${appVersion} is up to date.`);
+      }
+    } catch (err) {
+      notify(
+        err instanceof Error ? err.message : "Failed to check for updates."
+      );
+    } finally {
+      setIsCheckingUpdate(false);
+    }
+  }, [appVersion, notify]);
+
+  const handleInstallUpdate = useCallback(async () => {
+    if (!availableUpdate) return;
+    setIsInstallingUpdate(true);
+    setUpdateProgressPct(0);
+    try {
+      await availableUpdate.install((pct) => setUpdateProgressPct(pct));
+    } catch (err) {
+      setIsInstallingUpdate(false);
+      notify(
+        err instanceof Error ? err.message : "Failed to install update."
+      );
+    }
+  }, [availableUpdate, notify]);
 
   useEffect(() => {
     void refreshClips();
@@ -354,6 +423,68 @@ export function App() {
         />
 
         <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-4 sm:px-6 sm:py-5">
+          {availableUpdate && !updateDismissed && (
+            <div
+              role="status"
+              className="linear-card-elevated mb-4 flex flex-wrap items-center justify-between gap-3 border-primary/50 px-4 py-2.5"
+            >
+              <div className="flex items-center gap-2.5 text-[12px]">
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full bg-primary"
+                  aria-hidden="true"
+                />
+                <span className="font-semibold text-ink">
+                  Update v{availableUpdate.version} ready
+                </span>
+                <span className="hidden text-ink-subtle sm:inline">
+                  Your library, clips, and OBS settings stay untouched.
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleInstallUpdate()}
+                  disabled={isInstallingUpdate}
+                  className="button-primary min-h-8 shrink-0 whitespace-nowrap px-3 py-1 text-[12px]"
+                >
+                  {isInstallingUpdate ? (
+                    <>
+                      <Loader2
+                        className="h-3.5 w-3.5 shrink-0 animate-spin"
+                        aria-hidden="true"
+                      />
+                      <span className="tabular-nums">
+                        {updateProgressPct !== null
+                          ? `Installing ${updateProgressPct}%`
+                          : "Installing…"}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Download
+                        className="h-3.5 w-3.5 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span>Install &amp; Restart</span>
+                    </>
+                  )}
+                </button>
+
+                {!isInstallingUpdate && (
+                  <button
+                    type="button"
+                    onClick={() => setUpdateDismissed(true)}
+                    aria-label="Dismiss update notification"
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-hairline bg-surface-1 text-ink-subtle hover:border-hairline-strong hover:text-ink"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {activeTab !== "editor" && (
             <div
               role="tabpanel"
@@ -424,6 +555,13 @@ export function App() {
                 <SettingsView
                   settings={dashboard.settings}
                   ffmpegEncoder={dashboard.ffmpeg_encoder}
+                  appVersion={appVersion}
+                  availableUpdateVersion={availableUpdate?.version ?? null}
+                  isCheckingUpdate={isCheckingUpdate}
+                  isInstallingUpdate={isInstallingUpdate}
+                  updateProgressPct={updateProgressPct}
+                  onCheckForUpdates={handleManualCheckUpdates}
+                  onInstallUpdate={handleInstallUpdate}
                   onSettingsUpdated={refreshDashboard}
                   onNotify={notify}
                 />

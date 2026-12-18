@@ -1,11 +1,26 @@
 import { useEffect, useState } from "react";
-import { ChevronDown, Loader2, Save, Sliders, Volume2 } from "lucide-react";
+import {
+  ChevronDown,
+  Download,
+  Loader2,
+  RefreshCw,
+  Save,
+  Sliders,
+  Volume2,
+} from "lucide-react";
 import { updateSettings } from "../lib/bridge";
 import type { AppSettings } from "../types/contracts";
 
 interface SettingsViewProps {
   settings: AppSettings;
   ffmpegEncoder: string;
+  appVersion: string;
+  availableUpdateVersion: string | null;
+  isCheckingUpdate: boolean;
+  isInstallingUpdate: boolean;
+  updateProgressPct: number | null;
+  onCheckForUpdates: () => Promise<void>;
+  onInstallUpdate: () => Promise<void>;
   onSettingsUpdated: () => Promise<void>;
   onNotify: (message: string) => void;
 }
@@ -13,6 +28,13 @@ interface SettingsViewProps {
 export function SettingsView({
   settings,
   ffmpegEncoder,
+  appVersion,
+  availableUpdateVersion,
+  isCheckingUpdate,
+  isInstallingUpdate,
+  updateProgressPct,
+  onCheckForUpdates,
+  onInstallUpdate,
   onSettingsUpdated,
   onNotify,
 }: SettingsViewProps) {
@@ -192,6 +214,75 @@ export function SettingsView({
               className="h-4 w-4 shrink-0 accent-primary"
             />
           </label>
+        </div>
+
+        {/* App Updates */}
+        <div className="linear-card-elevated flex flex-wrap items-center justify-between gap-3 p-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-[12px] font-semibold text-ink">
+                App Updates
+              </span>
+              <span className="status-badge tabular-nums font-mono">
+                v{appVersion}
+              </span>
+            </div>
+            <p className="mt-0.5 text-[11px] text-ink-subtle">
+              {availableUpdateVersion
+                ? `Update v${availableUpdateVersion} is ready to install.`
+                : "Checks signed GitHub Releases automatically on launch."}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {availableUpdateVersion ? (
+              <button
+                type="button"
+                onClick={() => void onInstallUpdate()}
+                disabled={isInstallingUpdate}
+                className="button-primary min-h-8 shrink-0 whitespace-nowrap px-3 py-1 text-[12px]"
+              >
+                {isInstallingUpdate ? (
+                  <Loader2
+                    className="h-3.5 w-3.5 shrink-0 animate-spin"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Download
+                    className="h-3.5 w-3.5 shrink-0"
+                    aria-hidden="true"
+                  />
+                )}
+                <span>
+                  {isInstallingUpdate
+                    ? updateProgressPct !== null
+                      ? `Installing ${updateProgressPct}%`
+                      : "Installing…"
+                    : `Install v${availableUpdateVersion}`}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void onCheckForUpdates()}
+                disabled={isCheckingUpdate}
+                className="button-secondary min-h-8 shrink-0 whitespace-nowrap px-3 py-1 text-[12px]"
+              >
+                {isCheckingUpdate ? (
+                  <Loader2
+                    className="h-3.5 w-3.5 shrink-0 animate-spin"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <RefreshCw
+                    className="h-3.5 w-3.5 shrink-0 text-ink-subtle"
+                    aria-hidden="true"
+                  />
+                )}
+                <span>Check for Updates</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Advanced & Paths (Collapsed by Default) */}
