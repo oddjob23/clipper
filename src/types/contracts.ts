@@ -64,6 +64,7 @@ export interface EditorProject {
   captions: EditorCaption[];
   music_track_id: string | null;
   music_offset_sec: number;
+  audio_stream_index?: number | null;
   game_audio_volume: number;
   music_audio_volume: number;
   fade_out_music: boolean;
@@ -180,6 +181,24 @@ export interface OverlayAlert {
   sublabel: string;
 }
 
+export interface OverlayInstantReplay {
+  id: string;
+  clip_id: string;
+  video_url: string;
+  headline: string;
+  subline: string;
+  duration_sec: number;
+}
+
+export interface CoverExportResult {
+  output_path: string;
+  media_url: string;
+  width: number;
+  height: number;
+  aspect: string;
+  time_sec: number;
+}
+
 export interface OverlayState {
   in_active_match: boolean;
   riot_connected: boolean;
@@ -192,6 +211,7 @@ export interface OverlayState {
   last_played_skin_theme: OverlaySkinTheme;
   last_played_skin_name: string | null;
   transition_stinger: OverlayTransition | null;
+  instant_replay?: OverlayInstantReplay | null;
   session_wins: number;
   session_losses: number;
   current_kills: number;
@@ -213,6 +233,7 @@ export interface AppSettings {
   overlay_port: number;
   library_dir: string;
   game_audio_volume: number;
+  game_audio_track_index?: number | null;
   music_audio_volume: number;
   watermark_enabled: boolean;
   flight_recorder_enabled: boolean;

@@ -32,6 +32,7 @@ pub struct MediaInfo {
     pub fps: f64,
     pub duration_sec: f64,
     pub has_audio: bool,
+    pub audio_stream_count: usize,
 }
 
 /// Discovers and wraps `ffmpeg` and `ffprobe` binaries with Windows-safe subprocess flags.
@@ -218,10 +219,12 @@ impl FfmpegSidecar {
             .streams
             .iter()
             .find(|s| s.codec_type.as_deref() == Some("video"));
-        let has_audio = parsed
+        let audio_stream_count = parsed
             .streams
             .iter()
-            .any(|s| s.codec_type.as_deref() == Some("audio"));
+            .filter(|s| s.codec_type.as_deref() == Some("audio"))
+            .count();
+        let has_audio = audio_stream_count > 0;
 
         let (width, height, fps) = if let Some(vs) = video_stream {
             let w = vs.width.unwrap_or(0);
@@ -258,6 +261,7 @@ impl FfmpegSidecar {
             fps,
             duration_sec,
             has_audio,
+            audio_stream_count,
         })
     }
 

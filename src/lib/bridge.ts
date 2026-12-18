@@ -5,6 +5,7 @@ import type {
   AudioWaveformPeaks,
   ClipFilter,
   ClipRecord,
+  CoverExportResult,
   DashboardState,
   DemoSimResult,
   EditTemplate,
@@ -343,6 +344,7 @@ const mockStore: MockStore = {
       overlay_port: 3844,
       library_dir: "/Users/milos-dev/Movies/Clipper",
       game_audio_volume: 0.78,
+      game_audio_track_index: null,
       music_audio_volume: 0.42,
       watermark_enabled: true,
       flight_recorder_enabled: true,
@@ -365,6 +367,7 @@ const mockStore: MockStore = {
       last_played_skin_theme: "high_noon",
       last_played_skin_name: "High Noon Jhin",
       transition_stinger: null,
+      instant_replay: null,
       session_wins: 3,
       session_losses: 1,
       current_kills: 8,
@@ -468,7 +471,8 @@ export async function applyClipTemplate(
   editTemplate: EditTemplate,
   musicTrackId?: string | null,
   trimStartSec?: number | null,
-  trimEndSec?: number | null
+  trimEndSec?: number | null,
+  musicOffsetSec?: number | null
 ): Promise<ClipRecord> {
   if (isTauriRuntime()) {
     return invoke<ClipRecord>("apply_clip_template", {
@@ -477,6 +481,7 @@ export async function applyClipTemplate(
       musicTrackId: musicTrackId ?? null,
       trimStartSec: trimStartSec ?? null,
       trimEndSec: trimEndSec ?? null,
+      musicOffsetSec: musicOffsetSec ?? null,
     });
   }
   await delay(320);
@@ -1124,6 +1129,67 @@ export async function renderEditorProject(
   };
   emitMockEvent("dashboard:updated", mockStore.dashboard);
   return result;
+}
+
+export async function exportClipCover(
+  clipId: string,
+  timeSec: number,
+  aspect: "short_9x16" | "stream_16x9"
+): Promise<CoverExportResult> {
+  if (isTauriRuntime()) {
+    return invoke<CoverExportResult>("export_clip_cover", {
+      clipId,
+      timeSec,
+      aspect,
+    });
+  }
+  await delay(240);
+  const wide = aspect === "stream_16x9";
+  return {
+    output_path: `${mockStore.dashboard.settings.library_dir}/covers/cover_${clipId}_${aspect}.png`,
+    media_url: "",
+    width: wide ? 1920 : 1080,
+    height: wide ? 1080 : 1920,
+    aspect,
+    time_sec: Number(Math.max(0, timeSec).toFixed(1)),
+  };
+}
+
+export async function triggerInstantReplay(
+  clipId?: string | null
+): Promise<OverlayState> {
+  if (isTauriRuntime()) {
+    return invoke<OverlayState>("trigger_instant_replay", {
+      clipId: clipId ?? null,
+    });
+  }
+  await delay(120);
+  const picked =
+    (clipId ? mockStore.clips.find((c) => c.id === clipId) : undefined) ??
+    mockStore.clips[0];
+  if (!picked) {
+    throw new Error("No highlight clip available for instant replay.");
+  }
+  mockStore.dashboard.overlay.instant_replay = {
+    id: `replay-${Date.now()}`,
+    clip_id: picked.id,
+    video_url: picked.rendered_media_url ?? picked.raw_media_url ?? "",
+    headline: picked.enemy_champion ? `vs ${picked.enemy_champion}` : "Highlight Replay",
+    subline: picked.suggested_title,
+    duration_sec: Math.max(4, picked.trim_end_sec - picked.trim_start_sec),
+  };
+  emitMockEvent("overlay:updated", mockStore.dashboard.overlay);
+  return structuredClone(mockStore.dashboard.overlay);
+}
+
+export async function dismissInstantReplay(): Promise<OverlayState> {
+  if (isTauriRuntime()) {
+    return invoke<OverlayState>("dismiss_instant_replay");
+  }
+  await delay(80);
+  mockStore.dashboard.overlay.instant_replay = null;
+  emitMockEvent("overlay:updated", mockStore.dashboard.overlay);
+  return structuredClone(mockStore.dashboard.overlay);
 }
 
 export async function subscribeToStudioEvents(

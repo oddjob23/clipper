@@ -414,6 +414,7 @@ export function App() {
               {activeTab === "obs" && (
                 <ObsOverlaysView
                   dashboard={dashboard}
+                  clips={allClipsForChamber}
                   onRefreshDashboard={refreshDashboard}
                   onNotify={notify}
                 />

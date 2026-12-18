@@ -108,6 +108,8 @@ pub struct EditorProject {
     pub music_track_id: Option<String>,
     #[serde(default)]
     pub music_offset_sec: f64,
+    #[serde(default)]
+    pub audio_stream_index: Option<u32>,
     pub game_audio_volume: f32,
     pub music_audio_volume: f32,
     #[serde(default = "default_true")]
@@ -291,6 +293,26 @@ pub struct OverlayAlert {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OverlayInstantReplay {
+    pub id: String,
+    pub clip_id: String,
+    pub video_url: String,
+    pub headline: String,
+    pub subline: String,
+    pub duration_sec: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CoverExportResult {
+    pub output_path: String,
+    pub media_url: String,
+    pub width: u32,
+    pub height: u32,
+    pub aspect: String,
+    pub time_sec: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OverlayState {
     pub in_active_match: bool,
     pub riot_connected: bool,
@@ -309,6 +331,8 @@ pub struct OverlayState {
     pub last_played_skin_name: Option<String>,
     #[serde(default)]
     pub transition_stinger: Option<OverlayTransition>,
+    #[serde(default)]
+    pub instant_replay: Option<OverlayInstantReplay>,
     pub session_wins: u32,
     pub session_losses: u32,
     pub current_kills: u32,
@@ -334,6 +358,7 @@ impl Default for OverlayState {
             last_played_skin_theme: OverlaySkinTheme::Default,
             last_played_skin_name: None,
             transition_stinger: None,
+            instant_replay: None,
             session_wins: 0,
             session_losses: 0,
             current_kills: 0,
@@ -358,6 +383,8 @@ pub struct AppSettings {
     pub overlay_port: u16,
     pub library_dir: String,
     pub game_audio_volume: f32,
+    #[serde(default)]
+    pub game_audio_track_index: Option<u32>,
     pub music_audio_volume: f32,
     pub watermark_enabled: bool,
     pub flight_recorder_enabled: bool,
@@ -386,6 +413,7 @@ impl Default for AppSettings {
             overlay_port: 3844,
             library_dir: "./jhin_library".to_string(),
             game_audio_volume: 0.65,
+            game_audio_track_index: None,
             music_audio_volume: 0.45,
             watermark_enabled: true,
             flight_recorder_enabled: true,

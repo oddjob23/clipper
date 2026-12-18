@@ -63,7 +63,7 @@ async fn full_e2e_jhin_pipeline_montage_and_edited_short_recovery() {
         cait_clip.pan_keyframes
     );
 
-    // Verify apply_clip_template (CleanVertical) & update_clip_metadata round-trip.
+    // Verify apply_clip_template (CleanVertical with music_offset_sec) & update_clip_metadata round-trip.
     let recut = coordinator
         .apply_clip_template(
             &cait_clip.id,
@@ -71,6 +71,7 @@ async fn full_e2e_jhin_pipeline_montage_and_edited_short_recovery() {
             None,
             None,
             None,
+            Some(1.2),
         )
         .await
         .expect("apply CleanVertical template");
@@ -150,6 +151,31 @@ async fn full_e2e_jhin_pipeline_montage_and_edited_short_recovery() {
             .is_none(),
         "extracted track should be removed after delete_music_track"
     );
+
+    // Verify #7 Cover Frame export & #8 On-Stream Instant Replay trigger/dismiss.
+    let cover_short = coordinator
+        .export_clip_cover(&cait_clip.id, 2.0, "short_9x16")
+        .await
+        .expect("export 9:16 cover");
+    assert_eq!((cover_short.width, cover_short.height), (1080, 1920));
+    assert!(Path::new(&cover_short.output_path).is_file());
+
+    let cover_wide = coordinator
+        .export_clip_cover(&cait_clip.id, 2.0, "stream_16x9")
+        .await
+        .expect("export 16:9 cover");
+    assert_eq!((cover_wide.width, cover_wide.height), (1920, 1080));
+    assert!(Path::new(&cover_wide.output_path).is_file());
+
+    let replay_state = coordinator
+        .trigger_instant_replay(Some(cait_clip.id.clone()))
+        .expect("trigger_instant_replay");
+    assert_eq!(
+        replay_state.instant_replay.as_ref().map(|r| r.clip_id.as_str()),
+        Some(cait_clip.id.as_str())
+    );
+    let cleared_state = coordinator.dismiss_instant_replay();
+    assert!(cleared_state.instant_replay.is_none());
 
     // Verify Curtain Call detection upgraded Ezreal/Thresh clips.
     let curtain_clips: Vec<_> = sim_res
@@ -416,7 +442,7 @@ async fn seed_diverse_real_jnrgames1_library() {
                 "Cait WANTED to 1v1?! — Low-HP Bot Duel".to_string(),
             );
             let _ = coordinator
-                .apply_clip_template(&clip.id, jnr_types::EditTemplate::ClutchImpact, None, None, None)
+                .apply_clip_template(&clip.id, jnr_types::EditTemplate::ClutchImpact, None, None, None, None)
                 .await;
         } else if clip.raw_clip_path.contains("rec_c009c839") {
             let (enemy, tags, title) = &part19_targets[sniper_idx.min(part19_targets.len() - 1)];
@@ -452,7 +478,7 @@ async fn seed_diverse_real_jnrgames1_library() {
     // Ensure at least one clip uses CleanVertical so all 4 EditTemplates exist in DB.
     if let Some(last) = sim.clips.last() {
         let _ = coordinator
-            .apply_clip_template(&last.id, jnr_types::EditTemplate::CleanVertical, None, None, None)
+            .apply_clip_template(&last.id, jnr_types::EditTemplate::CleanVertical, None, None, None, None)
             .await;
     }
 
@@ -523,6 +549,7 @@ async fn generate_raw_and_editor_demos() {
             game_audio_volume: 0.0,
             music_audio_volume: 0.92,
             edit_template: EditTemplate::SniperPunch,
+            ..Default::default()
         },
     )
     .await
@@ -577,6 +604,7 @@ async fn generate_raw_and_editor_demos() {
         }],
         music_track_id: Some("jnr-track-chasing-clutch".to_string()),
         music_offset_sec: 1.8,
+        audio_stream_index: None,
         game_audio_volume: 0.0,
         music_audio_volume: 0.92,
         fade_out_music: true,

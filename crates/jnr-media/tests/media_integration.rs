@@ -149,6 +149,7 @@ async fn end_to_end_media_vision_render_montage_and_recovery() {
             game_audio_volume: 0.65,
             music_audio_volume: 0.45,
             edit_template: EditTemplate::JnrSignature,
+            ..Default::default()
         },
     )
     .await
@@ -180,6 +181,7 @@ async fn end_to_end_media_vision_render_montage_and_recovery() {
             game_audio_volume: 0.65,
             music_audio_volume: 0.45,
             edit_template: EditTemplate::JnrSignature,
+            ..Default::default()
         },
     )
     .await
@@ -298,6 +300,7 @@ async fn end_to_end_media_vision_render_montage_and_recovery() {
             game_audio_volume: 0.65,
             music_audio_volume: 0.45,
             edit_template: EditTemplate::JnrSignature,
+            ..Default::default()
         },
     )
     .await
@@ -399,6 +402,7 @@ async fn end_to_end_media_vision_render_montage_and_recovery() {
         }],
         music_track_id: Some("demo".to_string()),
         music_offset_sec: 1.0,
+        audio_stream_index: Some(1), // Graceful fallback when source has 1 audio stream
         game_audio_volume: 0.6,
         music_audio_volume: 0.4,
         fade_out_music: true,
@@ -419,4 +423,37 @@ async fn end_to_end_media_vision_render_montage_and_recovery() {
     assert_eq!(edl_info.width, 1080);
     assert_eq!(edl_info.height, 1920);
     assert!(edl_info.has_audio);
+
+    // 11. Verify Cover Frame Exporter (9:16 Shorts cover + 16:9 stream thumbnail) & music_offset_sec.
+    let cover_9x16 = root.join("cover_short.png");
+    let (cw1, ch1) = MediaRenderer::export_cover_frame(
+        &sidecar,
+        &duel_slice,
+        2.5,
+        "short_9x16",
+        true,
+        &cover_9x16,
+    )
+    .await
+    .expect("export 9:16 cover PNG");
+    assert_eq!((cw1, ch1), (1080, 1920));
+    let cover1_info = sidecar.probe_media(&cover_9x16).await.expect("probe 9:16 cover PNG");
+    assert_eq!(cover1_info.width, 1080);
+    assert_eq!(cover1_info.height, 1920);
+
+    let cover_16x9 = root.join("cover_thumb.png");
+    let (cw2, ch2) = MediaRenderer::export_cover_frame(
+        &sidecar,
+        &duel_slice,
+        2.5,
+        "stream_16x9",
+        false,
+        &cover_16x9,
+    )
+    .await
+    .expect("export 16:9 cover PNG");
+    assert_eq!((cw2, ch2), (1920, 1080));
+    let cover2_info = sidecar.probe_media(&cover_16x9).await.expect("probe 16:9 cover PNG");
+    assert_eq!(cover2_info.width, 1920);
+    assert_eq!(cover2_info.height, 1080);
 }

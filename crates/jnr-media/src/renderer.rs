@@ -24,6 +24,10 @@ pub struct RenderShortOptions {
     pub game_audio_volume: f32,
     pub music_audio_volume: f32,
     #[serde(default)]
+    pub music_offset_sec: f64,
+    #[serde(default)]
+    pub audio_stream_index: Option<u32>,
+    #[serde(default)]
     pub edit_template: EditTemplate,
 }
 
@@ -39,6 +43,8 @@ impl Default for RenderShortOptions {
             music_track_path: None,
             game_audio_volume: 0.65,
             music_audio_volume: 0.45,
+            music_offset_sec: 0.0,
+            audio_stream_index: None,
             edit_template: EditTemplate::JnrSignature,
         }
     }
@@ -78,9 +84,12 @@ impl MediaRenderer {
         for q in encoder_quality_args(&encoder) {
             args.push((*q).into());
         }
+        args.extend(["-map".into(), "0:v:0".into()]);
         args.extend(["-pix_fmt".into(), "yuv420p".into()]);
         if probe.has_audio {
             args.extend([
+                "-map".into(),
+                "0:a?".into(),
                 "-c:a".into(),
                 "aac".into(),
                 "-b:a".into(),
@@ -129,6 +138,99 @@ impl MediaRenderer {
             .await
             .with_context(|| format!("failed extracting thumbnail to {}", out_png.display()))?;
         Ok(())
+    }
+
+    /// Exports a crisp full-resolution cover image (`1080x1920` Shorts cover or `1920x1080` stream thumbnail).
+    pub async fn export_cover_frame(
+        sidecar: &FfmpegSidecar,
+        source_video: &Path,
+        time_sec: f64,
+        aspect: &str,
+        watermark_enabled: bool,
+        out_png: &Path,
+    ) -> Result<(u32, u32)> {
+        if !source_video.is_file() {
+            bail!("source video not found for cover export: {}", source_video.display());
+        }
+        ensure_parent_dir(out_png).await?;
+        let probe = sidecar.probe_media(source_video).await?;
+        if probe.width == 0 || probe.height == 0 {
+            bail!("invalid source dimensions for cover export: {}", source_video.display());
+        }
+        let max_ts = (probe.duration_sec - 0.05).max(0.0);
+        let ts = if time_sec.is_finite() {
+            time_sec.clamp(0.0, max_ts)
+        } else {
+            0.0
+        };
+
+        let mut args: Vec<OsString> = vec![
+            "-y".into(),
+            "-ss".into(),
+            format!("{ts:.3}").into(),
+            "-i".into(),
+            source_video.as_os_str().to_os_string(),
+        ];
+
+        if aspect == "stream_16x9" {
+            args.extend([
+                "-vf".into(),
+                "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,eq=contrast=1.08:saturation=1.15,setsar=1"
+                    .into(),
+                "-frames:v".into(),
+                "1".into(),
+                out_png.as_os_str().to_os_string(),
+            ]);
+            sidecar
+                .run_ffmpeg(args)
+                .await
+                .with_context(|| format!("failed exporting 16:9 cover frame {}", out_png.display()))?;
+            return Ok((1920, 1080));
+        }
+
+        let is_already_vertical = probe.height > probe.width;
+        if watermark_enabled {
+            let badge_path = ensure_watermark_badge_png()?;
+            args.extend(["-i".into(), badge_path.into_os_string()]);
+        }
+
+        let filter_complex = if is_already_vertical {
+            if watermark_enabled {
+                "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,eq=contrast=1.08:saturation=1.15,setsar=1[base];[base][1:v]overlay=(W-w)/2:72[vout]".to_string()
+            } else {
+                "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,eq=contrast=1.08:saturation=1.15,setsar=1[vout]".to_string()
+            }
+        } else {
+            let iw = probe.width;
+            let ih_even = (probe.height & !1).max(2);
+            let crop_w = (((probe.height as f64) * 0.84).round() as u32 & !1)
+                .min(iw & !1)
+                .max(2);
+            if watermark_enabled {
+                format!(
+                    "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=24:3,eq=brightness=-0.08,setsar=1[bg];[0:v]crop={crop_w}:{ih_even}:(iw-ow)/2:0,scale=1080:-2,eq=contrast=1.08:saturation=1.15,setsar=1[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2[base];[base][1:v]overlay=(W-w)/2:72[vout]"
+                )
+            } else {
+                format!(
+                    "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=24:3,eq=brightness=-0.08,setsar=1[bg];[0:v]crop={crop_w}:{ih_even}:(iw-ow)/2:0,scale=1080:-2,eq=contrast=1.08:saturation=1.15,setsar=1[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2[vout]"
+                )
+            }
+        };
+
+        args.extend([
+            "-filter_complex".into(),
+            filter_complex.into(),
+            "-map".into(),
+            "[vout]".into(),
+            "-frames:v".into(),
+            "1".into(),
+            out_png.as_os_str().to_os_string(),
+        ]);
+        sidecar
+            .run_ffmpeg(args)
+            .await
+            .with_context(|| format!("failed exporting 9:16 cover frame {}", out_png.display()))?;
+        Ok((1080, 1920))
     }
 
     /// Renders a single `1080x1920@60fps` vertical Short with blurred letterbox background,
@@ -238,6 +340,10 @@ impl MediaRenderer {
         };
 
         let music_idx = if let Some(ref music_path) = opts.music_track_path {
+            let m_off = opts.music_offset_sec.max(0.0);
+            if m_off > 0.0 {
+                args.extend(["-ss".into(), format!("{m_off:.3}").into()]);
+            }
             args.extend([
                 "-stream_loop".into(),
                 "-1".into(),
@@ -323,6 +429,10 @@ impl MediaRenderer {
         }
 
         // Audio graph construction.
+        let src_audio_idx = opts
+            .audio_stream_index
+            .filter(|&i| (i as usize) < probe.audio_stream_count)
+            .unwrap_or(0);
         let fade_in_dur = 0.20_f64.min(eff_dur * 0.15);
         let fade_dur = 1.20_f64.min(eff_dur * 0.25);
         let fade_start = (eff_dur - fade_dur).max(0.0);
@@ -335,7 +445,7 @@ impl MediaRenderer {
             let g_vol = opts.game_audio_volume.max(0.0);
             if probe.has_audio && g_vol > 0.001 {
                 filter_parts.push(format!(
-                    "[0:a]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS,volume={g_vol:.3}[gam]"
+                    "[0:a:{src_audio_idx}]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS,volume={g_vol:.3}[gam]"
                 ));
                 filter_parts.push(format!(
                     "[gam][mus]amix=inputs=2:duration=first:dropout_transition=2:normalize=0{audio_dest}"
@@ -345,12 +455,12 @@ impl MediaRenderer {
             }
         } else if probe.has_audio && opts.preserve_original_audio {
             filter_parts.push(format!(
-                "[0:a]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS{audio_dest}"
+                "[0:a:{src_audio_idx}]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS{audio_dest}"
             ));
         } else if probe.has_audio {
             let g_vol = opts.game_audio_volume.max(0.0);
             filter_parts.push(format!(
-                "[0:a]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS,volume={g_vol:.3}{audio_dest}"
+                "[0:a:{src_audio_idx}]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS,volume={g_vol:.3}{audio_dest}"
             ));
         } else if let Some(s_idx) = silence_idx {
             filter_parts.push(format!(

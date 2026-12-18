@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Camera,
   Check,
   ChevronDown,
   ChevronUp,
@@ -13,6 +14,7 @@ import {
   Minus,
   Music,
   Plus,
+  Radio,
   Save,
   Scissors,
   Search,
@@ -23,10 +25,12 @@ import {
 import {
   EDIT_TEMPLATE_OPTIONS,
   applyClipTemplate,
+  exportClipCover,
   formatClipHeading,
   importEditedShorts,
   importYoutubeShort,
   runDemoRecoverEditedMontage,
+  triggerInstantReplay,
   updateClipMetadata,
 } from "../lib/bridge";
 import { copyToClipboard, formatSeconds, formatTagLabel } from "../lib/format";
@@ -103,7 +107,11 @@ export function ClipVaultView({
   const [selectedMusicTrackId, setSelectedMusicTrackId] = useState<string>(
     musicTracks[0]?.id ?? ""
   );
+  const [musicOffsetSec, setMusicOffsetSec] = useState(0);
+  const [previewCurrentSec, setPreviewCurrentSec] = useState(0);
   const [isRenderingShort, setIsRenderingShort] = useState(false);
+  const [isExportingCover, setIsExportingCover] = useState(false);
+  const [isSendingReplay, setIsSendingReplay] = useState(false);
 
   const [metaEnemyChampion, setMetaEnemyChampion] = useState("");
   const [metaTags, setMetaTags] = useState<PlayTag[]>([]);
@@ -139,6 +147,8 @@ export function ClipVaultView({
     if (selectedClip) {
       setTrimStart(selectedClip.trim_start_sec);
       setTrimEnd(selectedClip.trim_end_sec);
+      setMusicOffsetSec(0);
+      setPreviewCurrentSec(0);
       setSelectedTemplate(selectedClip.edit_template ?? "jnr_signature");
       setMetaEnemyChampion(selectedClip.enemy_champion ?? "");
       setMetaTags(selectedClip.tags);
@@ -173,7 +183,8 @@ export function ClipVaultView({
         selectedTemplate,
         selectedMusicTrackId,
         trimStart,
-        trimEnd
+        trimEnd,
+        musicOffsetSec > 0 ? musicOffsetSec : null
       );
       setSelectedClipId(updated.id);
       await onClipsUpdated();
@@ -189,6 +200,84 @@ export function ClipVaultView({
       );
     } finally {
       setIsRenderingShort(false);
+    }
+  };
+
+  const handleSnapBeatDrop = () => {
+    if (!selectedClip) return;
+    const track = musicTracks.find((t) => t.id === selectedMusicTrackId);
+    if (!track) {
+      onNotify("Pick a music track before snapping a beat drop.");
+      return;
+    }
+    const trimLen = Math.max(0.5, trimEnd - trimStart);
+    const targetInShortSec =
+      previewCurrentSec > 0.2
+        ? previewMode === "raw"
+          ? Math.max(0.2, Math.min(trimLen, previewCurrentSec - trimStart))
+          : Math.min(trimLen, previewCurrentSec)
+        : Number((trimLen * 0.65).toFixed(1));
+    const maxOffset = Math.max(0, track.duration_sec - 2);
+    const nextOffset = Math.max(
+      0,
+      Math.min(
+        maxOffset,
+        Number((track.beat_drop_offset_sec - targetInShortSec).toFixed(1))
+      )
+    );
+    setMusicOffsetSec(nextOffset);
+    onNotify(
+      `Snapped ${track.name} drop (${formatSeconds(
+        track.beat_drop_offset_sec
+      )}) to ${formatSeconds(targetInShortSec)} inside Short.`
+    );
+  };
+
+  const handleExportCover = async () => {
+    if (!selectedClip) return;
+    setIsExportingCover(true);
+    try {
+      const trimLen = Math.max(0.5, trimEnd - trimStart);
+      const captureSec =
+        previewCurrentSec > 0.1
+          ? previewMode === "raw"
+            ? previewCurrentSec
+            : trimStart + previewCurrentSec
+          : Number((trimStart + trimLen * 0.65).toFixed(2));
+      const aspect = previewMode === "raw" ? "stream_16x9" : "short_9x16";
+      const res = await exportClipCover(selectedClip.id, captureSec, aspect);
+      onNotify(
+        `Saved ${res.width}×${res.height} cover PNG at ${formatSeconds(
+          res.time_sec
+        )} → ${res.output_path}`
+      );
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : "Failed to save cover PNG."
+      );
+    } finally {
+      setIsExportingCover(false);
+    }
+  };
+
+  const handleReplayOnStream = async () => {
+    if (!selectedClip) return;
+    setIsSendingReplay(true);
+    try {
+      const updated = await triggerInstantReplay(selectedClip.id);
+      onNotify(
+        updated.instant_replay
+          ? `Instant Replay queued on OBS overlay: ${updated.instant_replay.headline}`
+          : "Instant Replay queued on OBS overlay."
+      );
+    } catch (err) {
+      onNotify(
+        err instanceof Error
+          ? err.message
+          : "Failed to trigger Instant Replay on stream."
+      );
+    } finally {
+      setIsSendingReplay(false);
     }
   };
 
@@ -829,7 +918,7 @@ export function ClipVaultView({
               }`}
             >
               <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Safe Zone</span>
+              <span>YT UI Guide</span>
             </button>
           </div>
 
@@ -858,6 +947,9 @@ export function ClipVaultView({
                     src={activeMediaUrl}
                     controls
                     playsInline
+                    onTimeUpdate={(e) =>
+                      setPreviewCurrentSec(e.currentTarget.currentTime)
+                    }
                     className="h-full w-full object-cover"
                   />
                 ) : (
@@ -907,6 +999,32 @@ export function ClipVaultView({
                 )}
               </div>
             </div>
+
+            {selectedClip && (
+              <div className="mt-2 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportCover}
+                  disabled={isExportingCover}
+                  className="button-secondary min-h-7 shrink-0 whitespace-nowrap px-2.5 py-1 text-[11px]"
+                >
+                  {isExportingCover ? (
+                    <Loader2
+                      className="h-3 w-3 shrink-0 animate-spin"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Camera
+                      className="h-3 w-3 shrink-0 text-ink-subtle"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span>
+                    Save {previewMode === "raw" ? "16:9" : "9:16"} Cover
+                  </span>
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Unified Quick Render Controls */}
@@ -1075,12 +1193,33 @@ export function ClipVaultView({
 
               {/* Audio Track Picker */}
               <div>
-                <label
-                  htmlFor="clip-audio-select"
-                  className="block text-[11px] font-medium text-ink-muted"
-                >
-                  Audio Track
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="clip-audio-select"
+                    className="block text-[11px] font-medium text-ink-muted"
+                  >
+                    Audio Track
+                  </label>
+                  <div className="flex items-center gap-2">
+                    {musicOffsetSec > 0 && (
+                      <span className="tabular-nums font-mono text-[11px] text-ink-subtle">
+                        +{formatSeconds(musicOffsetSec)}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleSnapBeatDrop}
+                      disabled={!selectedMusicTrackId}
+                      className="inline-flex min-h-7 shrink-0 whitespace-nowrap items-center gap-1 rounded-md border border-hairline bg-surface-1 px-2 py-0.5 text-[11px] font-medium text-ink-muted transition-colors hover:border-hairline-strong hover:text-ink disabled:opacity-40"
+                    >
+                      <Sparkles
+                        className="h-3 w-3 shrink-0 text-primary"
+                        aria-hidden="true"
+                      />
+                      <span>Snap Drop</span>
+                    </button>
+                  </div>
+                </div>
                 <div className="relative mt-1">
                   <Music
                     className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-tertiary"
@@ -1328,18 +1467,40 @@ export function ClipVaultView({
                 </details>
               </div>
 
-              <button
-                type="button"
-                onClick={() => onAddToChamber(selectedClip)}
-                className="button-primary w-full shrink-0 whitespace-nowrap"
-              >
-                <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>
-                  {chamberSlotIndex >= 0
-                    ? `In Montage Slot ${chamberSlotIndex + 1}`
-                    : "Add to Montage"}
-                </span>
-              </button>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={handleReplayOnStream}
+                  disabled={isSendingReplay}
+                  className="button-secondary shrink-0 whitespace-nowrap"
+                >
+                  {isSendingReplay ? (
+                    <Loader2
+                      className="h-3.5 w-3.5 shrink-0 animate-spin"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Radio
+                      className="h-3.5 w-3.5 shrink-0 text-ink-subtle"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span>Replay on Stream</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onAddToChamber(selectedClip)}
+                  className="button-primary shrink-0 whitespace-nowrap"
+                >
+                  <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    {chamberSlotIndex >= 0
+                      ? `In Montage Slot ${chamberSlotIndex + 1}`
+                      : "Add to Montage"}
+                  </span>
+                </button>
+              </div>
             </>
           )}
         </div>

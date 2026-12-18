@@ -4,11 +4,13 @@ import {
   ChevronDown,
   Eye,
   EyeOff,
+  Film,
   Flame,
   History,
   Layers,
   Loader2,
   Palette,
+  Play,
   Plug,
   Radio,
   RefreshCw,
@@ -16,22 +18,27 @@ import {
   Shield,
   Sparkles,
   Tv,
+  X,
 } from "lucide-react";
 import {
   OVERLAY_SKIN_THEMES,
   connectObs,
+  dismissInstantReplay,
+  formatClipHeading,
   injectObsOverlay,
   isTauriRuntime,
   listObsScenes,
   replayFlightRecording,
   setOverlayPreviewMode,
   setOverlayTheme,
+  triggerInstantReplay,
   triggerSceneCut,
   triggerTestOverlayAlert,
   updateSettings,
 } from "../lib/bridge";
 import type {
   AppSettings,
+  ClipRecord,
   DashboardState,
   ObsStatus,
   OverlaySkinTheme,
@@ -40,12 +47,14 @@ import type {
 
 interface ObsOverlaysViewProps {
   dashboard: DashboardState;
+  clips: ClipRecord[];
   onRefreshDashboard: () => Promise<void>;
   onNotify: (message: string) => void;
 }
 
 export function ObsOverlaysView({
   dashboard,
+  clips,
   onRefreshDashboard,
   onNotify,
 }: ObsOverlaysViewProps) {
@@ -77,6 +86,13 @@ export function ObsOverlaysView({
   const [activeStinger, setActiveStinger] =
     useState<OverlayTransition | null>(null);
   const stingerTimerRef = useRef<number | null>(null);
+  const [replayClipId, setReplayClipId] = useState<string>("");
+  const [isTriggeringReplay, setIsTriggeringReplay] = useState(false);
+
+  const effectiveReplayClipId =
+    replayClipId && clips.some((c) => c.id === replayClipId)
+      ? replayClipId
+      : clips[0]?.id ?? "";
 
   const [flightPath, setFlightPath] = useState(
     dashboard.last_flight_log_path ?? ""
@@ -88,6 +104,44 @@ export function ObsOverlaysView({
   const [isReplaying, setIsReplaying] = useState(false);
   const [isSettingTheme, setIsSettingTheme] = useState(false);
   const [iframeKey, setIframeKey] = useState(0);
+
+  const handleTriggerInstantReplay = async () => {
+    setIsTriggeringReplay(true);
+    try {
+      const updated = await triggerInstantReplay(
+        effectiveReplayClipId || null
+      );
+      await onRefreshDashboard();
+      setIframeKey((k) => k + 1);
+      onNotify(
+        updated.instant_replay
+          ? `Instant Replay live: ${updated.instant_replay.headline}`
+          : "Triggered Instant Replay PiP."
+      );
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : "Failed to trigger Instant Replay."
+      );
+    } finally {
+      setIsTriggeringReplay(false);
+    }
+  };
+
+  const handleDismissInstantReplay = async () => {
+    setIsTriggeringReplay(true);
+    try {
+      await dismissInstantReplay();
+      await onRefreshDashboard();
+      setIframeKey((k) => k + 1);
+      onNotify("Dismissed Instant Replay PiP.");
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : "Failed to dismiss Instant Replay."
+      );
+    } finally {
+      setIsTriggeringReplay(false);
+    }
+  };
   const previewStageRef = useRef<HTMLDivElement | null>(null);
   const [previewScale, setPreviewScale] = useState(0.5);
 
@@ -628,6 +682,84 @@ export function ObsOverlaysView({
             </div>
           </div>
 
+          {/* Feature #8: On-Stream Instant Replay PiP Card */}
+          <div className="linear-card space-y-3 p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Film className="h-4 w-4 text-ink-subtle" aria-hidden="true" />
+                <div>
+                  <h2 className="text-[14px] font-semibold tracking-[-0.01em] text-ink">
+                    Instant Replay PiP
+                  </h2>
+                  <p className="text-[11px] text-ink-subtle">
+                    Bottom-left stream replay during death timer or queue
+                  </p>
+                </div>
+              </div>
+              <span className="status-badge shrink-0 whitespace-nowrap">
+                <span
+                  aria-hidden="true"
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    overlay.instant_replay ? "bg-success" : "bg-ink-tertiary"
+                  }`}
+                />
+                {overlay.instant_replay ? "On Air" : "Standby"}
+              </span>
+            </div>
+
+            <div>
+              <label
+                htmlFor="obs-instant-replay-clip"
+                className="block text-[11px] font-medium text-ink-muted"
+              >
+                Replay Clip
+              </label>
+              <select
+                id="obs-instant-replay-clip"
+                value={effectiveReplayClipId}
+                onChange={(e) => setReplayClipId(e.target.value)}
+                className="text-input mt-1 min-h-9 text-[12px]"
+              >
+                {clips.length === 0 ? (
+                  <option value="">Latest Highlight Clip</option>
+                ) : (
+                  clips.map((clip) => (
+                    <option key={clip.id} value={clip.id}>
+                      {formatClipHeading(clip)} ·{" "}
+                      {Math.max(0, clip.trim_end_sec - clip.trim_start_sec).toFixed(1)}s
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleTriggerInstantReplay}
+                disabled={isTriggeringReplay}
+                className="button-primary flex-1 shrink-0 whitespace-nowrap"
+              >
+                {isTriggeringReplay ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>Show Replay</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleDismissInstantReplay}
+                disabled={isTriggeringReplay || !overlay.instant_replay}
+                className="button-secondary shrink-0 whitespace-nowrap disabled:opacity-45"
+              >
+                <X className="h-3.5 w-3.5 text-ink-subtle" aria-hidden="true" />
+                <span>Hide</span>
+              </button>
+            </div>
+          </div>
+
           {/* Collapsible Advanced OBS Options & Flight Replay */}
           <details className="linear-card group p-4 sm:p-5">
             <summary className="flex cursor-pointer list-none items-center justify-between text-[13px] font-semibold text-ink-muted hover:text-ink">
@@ -834,6 +966,27 @@ export function ObsOverlaysView({
                       <p className="mt-1 text-[12px] text-ink-muted">
                         {activeStinger.subline}
                       </p>
+                    </div>
+                  </div>
+                )}
+
+                {!isTauriRuntime() && overlay.instant_replay && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="pointer-events-none absolute bottom-3 left-3 z-20 w-[180px] overflow-hidden rounded-md border border-primary/70 bg-canvas/95 shadow-lg"
+                  >
+                    <div className="flex items-center justify-between border-b border-hairline bg-surface-2 px-2 py-1 text-[9px] font-semibold uppercase tracking-[0.14em] text-primary">
+                      <span>Instant Replay</span>
+                      <span className="tabular-nums text-ink-muted">PiP</span>
+                    </div>
+                    <div className="flex aspect-video items-center justify-center bg-surface-1 px-2 text-center">
+                      <span className="truncate font-mono text-[10px] text-ink">
+                        {overlay.instant_replay.headline}
+                      </span>
+                    </div>
+                    <div className="truncate px-2 py-1 text-[9px] text-ink-muted">
+                      {overlay.instant_replay.subline}
                     </div>
                   </div>
                 )}
