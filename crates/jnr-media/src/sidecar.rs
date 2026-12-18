@@ -319,7 +319,7 @@ impl FfmpegSidecar {
             "-f",
             "lavfi",
             "-i",
-            "nullsrc=s=128x128:d=0.1:r=20",
+            "nullsrc=s=256x256:d=0.1:r=20",
             "-frames:v",
             "2",
             "-pix_fmt",

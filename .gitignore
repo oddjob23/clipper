@@ -6,5 +6,6 @@
 *.db-shm
 *.db-wal
 .DS_Store
+.idea/
 src-tauri/bin/ffmpeg.exe
 src-tauri/bin/ffprobe.exe

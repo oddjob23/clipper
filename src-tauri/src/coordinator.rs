@@ -77,8 +77,9 @@ impl StudioCoordinator {
             db.upsert_music_track(&track)?;
         }
 
-        // Populate queue reel URLs from existing clips.
-        initial_overlay.queue_reel_urls = collect_queue_reel_urls(&initial_clips);
+        // Populate queue reel URLs from existing clips rebased onto the live overlay port.
+        let base_url = overlay.base_url();
+        initial_overlay.queue_reel_urls = collect_queue_reel_urls(&base_url, &initial_clips);
         overlay.update_state(|st| {
             st.queue_reel_urls = initial_overlay.queue_reel_urls.clone();
         });
@@ -247,7 +248,14 @@ impl StudioCoordinator {
     }
 
     pub fn list_clips(&self, filter: &ClipFilter) -> Result<Vec<ClipRecord>> {
-        self.db.list_clips(filter)
+        let base_url = self.overlay.base_url();
+        let clips = self
+            .db
+            .list_clips(filter)?
+            .into_iter()
+            .map(|c| rebase_clip_urls(&base_url, c))
+            .collect();
+        Ok(clips)
     }
 
     pub async fn retrim_clip(
@@ -263,8 +271,26 @@ impl StudioCoordinator {
         let settings = self.db.get_settings()?;
         let raw_path = PathBuf::from(&clip.raw_clip_path);
         let raw_info = self.sidecar.probe_media(&raw_path).await?;
-        let safe_start = trim_start_sec.clamp(0.0, (raw_info.duration_sec - 0.5).max(0.0));
-        let safe_end = trim_end_sec.clamp(safe_start + 0.5, raw_info.duration_sec.max(safe_start + 0.5));
+        if !raw_info.duration_sec.is_finite() || raw_info.duration_sec <= 0.1 {
+            bail!(
+                "source clip duration is invalid ({:.2}s): {}",
+                raw_info.duration_sec,
+                raw_path.display()
+            );
+        }
+        let max_start = (raw_info.duration_sec - 0.5).max(0.0);
+        let safe_start = if trim_start_sec.is_finite() {
+            trim_start_sec.max(0.0).min(max_start)
+        } else {
+            0.0
+        };
+        let min_end = (safe_start + 0.5).min(raw_info.duration_sec);
+        let max_end = raw_info.duration_sec.max(min_end);
+        let safe_end = if trim_end_sec.is_finite() {
+            trim_end_sec.max(min_end).min(max_end)
+        } else {
+            max_end
+        };
 
         let short_rel = format!("shorts/{clip_id}.mp4");
         let short_path = self.library_dir.join(&short_rel);
@@ -436,6 +462,94 @@ impl StudioCoordinator {
             .await
     }
 
+    /// Downloads a public YouTube Short (e.g. from `@jnrgames1`) via `yt-dlp` into `youtube_imports/`
+    /// and passes it straight into `EditedShortExtractor` to strip blurred vertical letterbox bars
+    /// and split multi-clip hard-cut montages into reusable Clips.
+    pub async fn import_youtube_short(
+        &self,
+        url: &str,
+        split_montage_cuts: bool,
+    ) -> Result<Vec<RecoveredShortImportResult>> {
+        let trimmed = url.trim();
+        if trimmed.is_empty() {
+            bail!("Enter a YouTube Short URL to import.");
+        }
+        let lower = trimmed.to_ascii_lowercase();
+        if !(lower.starts_with("https://") || lower.starts_with("http://"))
+            || !(lower.contains("youtube.com/") || lower.contains("youtu.be/"))
+        {
+            bail!("Expected a youtube.com or youtu.be URL, got: {trimmed}");
+        }
+
+        let yt_dlp_bin = find_yt_dlp_binary().context(
+            "yt-dlp was not found on this machine. Install it with `brew install yt-dlp` (macOS) or `winget install yt-dlp` (Windows).",
+        )?;
+        let import_dir = self.library_dir.join("youtube_imports");
+        tokio::fs::create_dir_all(&import_dir).await?;
+
+        self.emit_sim_progress("download", "Downloading YouTube Short with yt-dlp…", 20);
+
+        let output_template = import_dir.join("%(id)s.%(ext)s");
+        let mut cmd = jnr_media::new_command(&yt_dlp_bin);
+        cmd.arg("--no-playlist")
+            .arg("--no-progress")
+            .args([
+                "-f",
+                "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b",
+                "--merge-output-format",
+                "mp4",
+                "--print",
+                "after_move:filepath",
+                "-o",
+            ])
+            .arg(&output_template)
+            .arg(trimmed)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+
+        let out = cmd
+            .output()
+            .await
+            .with_context(|| format!("failed to launch {}", yt_dlp_bin.display()))?;
+
+        if !out.status.success() {
+            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            bail!("yt-dlp failed ({:?}): {stderr}", out.status.code());
+        }
+
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let downloaded_path = stdout
+            .lines()
+            .rev()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .map(PathBuf::from)
+            .filter(|p| p.is_file())
+            .with_context(|| {
+                format!(
+                    "yt-dlp finished but did not report a downloaded file (stdout: {})",
+                    stdout.trim()
+                )
+            })?;
+
+        self.emit_sim_progress(
+            "recover",
+            "Stripping blurred letterbox framing & detecting cuts…",
+            65,
+        );
+
+        let recovered = self
+            .import_edited_shorts(
+                vec![downloaded_path.to_string_lossy().to_string()],
+                split_montage_cuts,
+            )
+            .await?;
+
+        self.emit_sim_progress("complete", "YouTube Short recovered into Clip Vault", 100);
+        Ok(recovered)
+    }
+
     pub async fn build_sniper_montage(&self, request: MontageRequest) -> Result<MontageRecord> {
         if request.clip_ids.is_empty() {
             bail!("select at least 1 clip for the Sniper Chamber montage");
@@ -531,11 +645,31 @@ impl StudioCoordinator {
     }
 
     pub fn list_montages(&self) -> Result<Vec<MontageRecord>> {
-        self.db.list_montages()
+        let base_url = self.overlay.base_url();
+        let montages = self
+            .db
+            .list_montages()?
+            .into_iter()
+            .map(|mut m| {
+                m.media_url = rebase_media_url(&base_url, m.media_url);
+                m
+            })
+            .collect();
+        Ok(montages)
     }
 
     pub fn list_music_tracks(&self) -> Result<Vec<MusicTrack>> {
-        self.db.list_music_tracks()
+        let base_url = self.overlay.base_url();
+        let tracks = self
+            .db
+            .list_music_tracks()?
+            .into_iter()
+            .map(|mut t| {
+                t.media_url = rebase_media_url(&base_url, t.media_url);
+                t
+            })
+            .collect();
+        Ok(tracks)
     }
 
     pub async fn add_music_track(
@@ -668,7 +802,17 @@ impl StudioCoordinator {
     }
 
     pub async fn run_demo_match_simulation(&self) -> Result<DemoSimResult> {
+        self.emit_sim_progress(
+            "prepare",
+            "Preparing 1080p60 synthetic match fixture…",
+            10,
+        );
         let fixture_mp4 = self.ensure_demo_fixture_mp4().await?;
+        self.emit_sim_progress(
+            "telemetry",
+            "Starting local Riot TLS simulator & Flight Recorder…",
+            22,
+        );
         let sim = RiotSimulator::start_demo_jhin_match(0, Duration::from_millis(120)).await?;
         let flight_log_path = self
             .library_dir
@@ -687,7 +831,13 @@ impl StudioCoordinator {
         if !path.is_file() {
             bail!("flight recording file not found: {}", path.display());
         }
+        self.emit_sim_progress("prepare", "Loading Flight Recorder snapshot log…", 10);
         let fixture_mp4 = self.ensure_demo_fixture_mp4().await?;
+        self.emit_sim_progress(
+            "telemetry",
+            "Replaying saved TLS telemetry frames…",
+            22,
+        );
         let sim = RiotSimulator::start_from_flight_log(&path, 0, 25.0).await?;
         let replay_log_copy = self
             .library_dir
@@ -707,24 +857,26 @@ impl StudioCoordinator {
         fixture_mp4: &Path,
         flight_log_path: &Path,
     ) -> Result<DemoSimResult> {
-        // Connect to live OBS if already connected, otherwise spin up an ephemeral MockObsServer
-        // returning our synthetic 22s 1080p60 match fixture on StopRecord.
-        let (obs_ctrl, mock_obs_guard, used_real_obs) = {
-            if let Some(existing) = self.obs.lock().await.clone() {
-                (existing, None, true)
-            } else {
-                let mock = MockObsServer::start(MockObsConfig {
-                    password: Some("jhin4".to_string()),
-                    fixture_output_path: Some(fixture_mp4.to_path_buf()),
-                    source_record_output_path: Some(fixture_mp4.to_path_buf()),
-                    initial_scene: "League Gameplay".to_string(),
-                    chapters_supported: true,
-                })
-                .await?;
-                let ctrl = ObsController::connect("127.0.0.1", mock.port(), Some("jhin4")).await?;
-                (ctrl, Some(mock), false)
-            }
-        };
+        // Always run simulated/replayed sessions against an isolated MockObsServer backed by the
+        // 22s 1080p60 synthetic match fixture — never hijack a live connected OBS instance (which
+        // would only record ~1.1s of a blank local scene during an accelerated simulation).
+        let real_obs_connected = self.obs.lock().await.is_some();
+        let mock = MockObsServer::start(MockObsConfig {
+            password: Some("jhin4".to_string()),
+            fixture_output_path: Some(fixture_mp4.to_path_buf()),
+            source_record_output_path: Some(fixture_mp4.to_path_buf()),
+            initial_scene: "League Gameplay".to_string(),
+            chapters_supported: true,
+        })
+        .await?;
+        let obs_ctrl = ObsController::connect("127.0.0.1", mock.port(), Some("jhin4")).await?;
+        let used_real_obs = false;
+
+        self.emit_sim_progress(
+            "events",
+            "Capturing kills, <20% HP clutch & chapters…",
+            40,
+        );
 
         let (tx, mut rx) = mpsc::channel::<RiotLifecycleEvent>(64);
         let poller = RiotPoller::new(
@@ -812,9 +964,16 @@ impl StudioCoordinator {
         .context("timed out waiting for simulated Riot match session to finish")?;
 
         let _ = poller_handle.shutdown().await;
-        if let Some(mock) = mock_obs_guard {
-            mock.shutdown();
-        }
+        mock.shutdown();
+
+        // Restore live hardware LEDs back to real connected OBS/Riot status after simulation finishes.
+        self.overlay.update_state(|st| {
+            st.riot_connected = false;
+            st.obs_connected = real_obs_connected;
+            st.obs_recording = false;
+            st.in_active_match = false;
+        });
+        self.emit_overlay_and_dashboard();
 
         let recording_path = loop_res?.unwrap_or_else(|| fixture_mp4.to_path_buf());
         let final_source = if recording_path.is_file() {
@@ -831,6 +990,8 @@ impl StudioCoordinator {
         let clips = self
             .process_recorded_match(&match_id, &final_source, raw_candidates)
             .await?;
+
+        self.emit_sim_progress("complete", "Simulation finished — Shorts ready", 100);
 
         Ok(DemoSimResult {
             match_id,
@@ -875,6 +1036,13 @@ impl StudioCoordinator {
     ) -> Result<Vec<ClipRecord>> {
         let settings = self.db.get_settings()?;
         let video_info = self.sidecar.probe_media(recording_path).await?;
+        if !video_info.duration_sec.is_finite() || video_info.duration_sec < 0.5 {
+            bail!(
+                "recorded match video is too short to slice ({:.2}s): {}",
+                video_info.duration_sec,
+                recording_path.display()
+            );
+        }
         let candidates = coalesce_candidates(raw_candidates);
 
         // Determine if timeline was accelerated (e.g. demo simulator / flight replay) vs real-time OBS recording.
@@ -891,17 +1059,39 @@ impl StudioCoordinator {
 
         let mut created_clips = Vec::with_capacity(candidates.len());
         let mut new_curtain_calls = 0_u32;
+        let total_candidates = candidates.len().max(1);
 
-        for ev in candidates {
+        for (idx, ev) in candidates.into_iter().enumerate() {
+            let pct = 50 + (((idx + 1) * 45) / total_candidates) as u8;
+            let vs_label = ev.victim_champion.as_deref().unwrap_or("target");
+            self.emit_sim_progress(
+                "rendering",
+                &format!(
+                    "Slicing & rendering Short {}/{} (vs {vs_label})…",
+                    idx + 1,
+                    total_candidates
+                ),
+                pct,
+            );
+
             let anchor = if use_event_time {
                 ev.event_time_sec
             } else {
                 ev.recording_offset_sec
             };
 
-            let slice_start = (anchor - 4.5).clamp(0.0, (video_info.duration_sec - 3.5).max(0.0));
-            let slice_end = (anchor + 2.5).clamp(slice_start + 3.0, video_info.duration_sec);
-            let slice_dur = (slice_end - slice_start).max(1.0);
+            let safe_anchor = if anchor.is_finite() {
+                anchor.max(0.0)
+            } else {
+                0.0
+            };
+            let max_start = (video_info.duration_sec - 3.5).max(0.0);
+            let slice_start = (safe_anchor - 4.5).max(0.0).min(max_start);
+            let min_end = (slice_start + 3.0).min(video_info.duration_sec);
+            let slice_end = (safe_anchor + 2.5)
+                .max(min_end)
+                .min(video_info.duration_sec);
+            let slice_dur = (slice_end - slice_start).max(0.5);
 
             let clip_id = format!("clip_{}", &Uuid::new_v4().simple().to_string()[..10]);
             let raw_rel = format!("raw/{clip_id}.mp4");
@@ -1074,7 +1264,7 @@ impl StudioCoordinator {
 
     fn refresh_queue_reel_urls(&self) -> Result<()> {
         let clips = self.db.list_clips(&ClipFilter::default())?;
-        let urls = collect_queue_reel_urls(&clips);
+        let urls = collect_queue_reel_urls(&self.overlay.base_url(), &clips);
         self.overlay.update_state(|st| {
             st.queue_reel_urls = urls;
         });
@@ -1109,6 +1299,17 @@ impl StudioCoordinator {
         }
     }
 
+    fn emit_sim_progress(&self, stage: &str, detail: &str, percent: u8) {
+        self.emit_event(
+            "simulation:progress",
+            &serde_json::json!({
+                "stage": stage,
+                "detail": detail,
+                "percent": percent,
+            }),
+        );
+    }
+
     fn emit_event<T: serde::Serialize + Clone>(&self, event_name: &str, payload: &T) {
         if let Some(handle) = self.app_handle.lock().as_ref() {
             use tauri::Emitter;
@@ -1119,6 +1320,29 @@ impl StudioCoordinator {
     }
 }
 
+fn find_yt_dlp_binary() -> Option<PathBuf> {
+    let bin_name = if cfg!(target_os = "windows") {
+        "yt-dlp.exe"
+    } else {
+        "yt-dlp"
+    };
+    let mut dirs = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            dirs.push(parent.join("bin"));
+            dirs.push(parent.to_path_buf());
+        }
+    }
+    dirs.push(PathBuf::from("/opt/homebrew/bin"));
+    dirs.push(PathBuf::from("/usr/local/bin"));
+    if let Some(path_env) = std::env::var_os("PATH") {
+        dirs.extend(std::env::split_paths(&path_env));
+    }
+    dirs.into_iter()
+        .map(|d| d.join(bin_name))
+        .find(|p| p.is_file())
+}
+
 fn ensure_library_dirs(root: &Path) -> Result<()> {
     for sub in [
         "raw",
@@ -1126,6 +1350,7 @@ fn ensure_library_dirs(root: &Path) -> Result<()> {
         "thumbs",
         "montages",
         "recovered",
+        "youtube_imports",
         "music",
         "flights",
         "fixtures",
@@ -1135,10 +1360,28 @@ fn ensure_library_dirs(root: &Path) -> Result<()> {
     Ok(())
 }
 
-fn collect_queue_reel_urls(clips: &[ClipRecord]) -> Vec<String> {
+/// Rewrites any stored `http://127.0.0.1:<old_port>/media/...` URL to the active overlay server base URL.
+fn rebase_media_url(base_url: &str, url: Option<String>) -> Option<String> {
+    url.map(|raw| {
+        if let Some(idx) = raw.find("/media/") {
+            format!("{}{}", base_url.trim_end_matches('/'), &raw[idx..])
+        } else {
+            raw
+        }
+    })
+}
+
+fn rebase_clip_urls(base_url: &str, mut clip: ClipRecord) -> ClipRecord {
+    clip.rendered_media_url = rebase_media_url(base_url, clip.rendered_media_url);
+    clip.raw_media_url = rebase_media_url(base_url, clip.raw_media_url);
+    clip.thumbnail_url = rebase_media_url(base_url, clip.thumbnail_url);
+    clip
+}
+
+fn collect_queue_reel_urls(base_url: &str, clips: &[ClipRecord]) -> Vec<String> {
     clips
         .iter()
-        .filter_map(|c| c.rendered_media_url.clone())
+        .filter_map(|c| rebase_media_url(base_url, c.rendered_media_url.clone()))
         .take(8)
         .collect()
 }

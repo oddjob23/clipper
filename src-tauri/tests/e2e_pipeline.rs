@@ -175,7 +175,8 @@ async fn full_e2e_jhin_pipeline_montage_and_edited_short_recovery() {
         .expect("GET /overlay");
     assert_eq!(overlay_resp.status(), StatusCode::OK);
     let overlay_html = overlay_resp.text().await.expect("overlay html");
-    assert!(overlay_html.contains("JHIN"));
+    assert!(overlay_html.contains("background: transparent"));
+    assert!(overlay_html.contains("/overlay-assets/hud-emblem.png"));
 
     let media_url = montage.media_url.as_deref().expect("montage media_url");
     let media_resp = client
@@ -201,5 +202,98 @@ async fn live_local_obs_websocket_smoke_check() {
         .inject_jhin_overlay(None, "http://127.0.0.1:3844/overlay")
         .await
         .expect("inject browser_source overlay into live OBS");
-    println!("Injected Jhin Clipper Overlay into live OBS scene: {scene}");
+    println!("Injected Clipper Browser Source Overlay into live OBS scene: {scene}");
+}
+
+#[tokio::test]
+#[ignore = "processes downloaded @jnrgames1 YouTube Shorts into ~/Movies/ClipperJhinLibrary"]
+async fn recreate_real_jnrgames1_youtube_shorts_into_library() {
+    let lib_dir = dirs::video_dir()
+        .expect("video_dir")
+        .join("ClipperJhinLibrary");
+    let imports_dir = lib_dir.join("youtube_imports");
+    let solo_short = imports_dir.join("zY3m8PwAUCk.mp4");
+    let montage_short = imports_dir.join("EcnEpwbLquE.mp4");
+    assert!(solo_short.is_file(), "missing {}", solo_short.display());
+    assert!(montage_short.is_file(), "missing {}", montage_short.display());
+
+    let coordinator = StudioCoordinator::new(lib_dir, Some(0))
+        .await
+        .expect("open ClipperJhinLibrary coordinator");
+
+    let recovered = coordinator
+        .import_edited_shorts(
+            vec![
+                solo_short.to_string_lossy().to_string(),
+                montage_short.to_string_lossy().to_string(),
+            ],
+            true,
+        )
+        .await
+        .expect("recover clips from real @jnrgames1 YouTube Shorts");
+
+    let mut all_clip_ids = Vec::new();
+    for batch in &recovered {
+        println!(
+            "RECOVERED source={} crop_y={} crop_h={} split_segments={}",
+            batch.source_path,
+            batch.detected_crop_y,
+            batch.detected_crop_h,
+            batch.split_segments_count
+        );
+        for c in &batch.imported_clips {
+            let short_path = c.rendered_short_path.as_deref().expect("rendered short");
+            let info = coordinator
+                .sidecar
+                .probe_media(Path::new(short_path))
+                .await
+                .expect("probe recreated short");
+            println!(
+                "  CLIP id={} dur={:.2}s size={}x{} audio={} url={:?}",
+                c.id, info.duration_sec, info.width, info.height, info.has_audio, c.rendered_media_url
+            );
+            assert_eq!(info.width, 1080);
+            assert_eq!(info.height, 1920);
+            all_clip_ids.push(c.id.clone());
+        }
+    }
+
+    assert!(!all_clip_ids.is_empty(), "expected recovered clips");
+    let montage_clips: Vec<String> = all_clip_ids.into_iter().take(4).collect();
+    let tracks = coordinator.list_music_tracks().expect("list_music_tracks");
+    let part = coordinator
+        .get_dashboard_state()
+        .await
+        .expect("dashboard")
+        .settings
+        .next_sniper_part_number;
+
+    let recreated_montage = coordinator
+        .build_sniper_montage(MontageRequest {
+            part_number: part,
+            clip_ids: montage_clips,
+            music_track_id: tracks.first().map(|t| t.id.clone()),
+            custom_title: Some(format!(
+                "Recreated @jnrgames1 Highlights Montage (Part {part})"
+            )),
+        })
+        .await
+        .expect("build recreated montage from @jnrgames1 Shorts");
+    let m_info = coordinator
+        .sidecar
+        .probe_media(Path::new(&recreated_montage.output_path))
+        .await
+        .expect("probe recreated montage");
+    println!(
+        "RECREATED_MONTAGE id={} path={} dur={:.2}s size={}x{} audio={}",
+        recreated_montage.id,
+        recreated_montage.output_path,
+        m_info.duration_sec,
+        m_info.width,
+        m_info.height,
+        m_info.has_audio
+    );
+    assert_eq!(m_info.width, 1080);
+    assert_eq!(m_info.height, 1920);
+    assert!(m_info.has_audio);
 }
