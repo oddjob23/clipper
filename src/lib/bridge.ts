@@ -2,11 +2,14 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AppSettings,
+  AudioWaveformPeaks,
   ClipFilter,
   ClipRecord,
   DashboardState,
   DemoSimResult,
   EditTemplate,
+  EditorExportResult,
+  EditorProject,
   MontageRecord,
   MontageRequest,
   MusicTrack,
@@ -14,8 +17,26 @@ import type {
   OverlaySkinTheme,
   OverlayState,
   PlayTag,
+  ProxyMediaResult,
   RecoveredShortImportResult,
 } from "../types/contracts";
+
+export interface OverlaySkinThemeOption {
+  value: OverlaySkinTheme;
+  label: string;
+}
+
+export const OVERLAY_SKIN_THEMES: readonly OverlaySkinThemeOption[] = [
+  { value: "default", label: "Obsidian Prism" },
+  { value: "high_noon", label: "High Noon" },
+  { value: "dark_cosmic", label: "Dark Cosmic" },
+  { value: "blood_moon", label: "Blood Moon" },
+  { value: "project", label: "PROJECT" },
+  { value: "shan_hai", label: "Shan Hai Scrolls" },
+  { value: "empyrean", label: "Empyrean" },
+  { value: "soul_fighter", label: "Soul Fighter" },
+  { value: "mythmaker", label: "Mythmaker" },
+];
 
 export interface EditTemplateOption {
   value: EditTemplate;
@@ -299,16 +320,24 @@ const mockStore: MockStore = {
       watermark_enabled: true,
       flight_recorder_enabled: true,
       next_sniper_part_number: 12,
+      auto_switch_scenes: false,
+      game_scene_name: "League Gameplay",
+      lobby_scene_name: "Client / Lobby",
+      last_played_skin_theme: "high_noon",
+      last_played_skin_name: "High Noon Jhin",
     },
     overlay: {
       in_active_match: true,
       riot_connected: true,
       obs_connected: false,
       obs_recording: false,
-      active_champion: "Kai'Sa",
+      active_champion: "Jhin",
       active_skin_id: 1,
       active_skin_name: "High Noon Jhin",
       overlay_theme: "high_noon",
+      last_played_skin_theme: "high_noon",
+      last_played_skin_name: "High Noon Jhin",
+      transition_stinger: null,
       session_wins: 3,
       session_losses: 1,
       current_kills: 8,
@@ -320,8 +349,8 @@ const mockStore: MockStore = {
       last_alert: {
         id: "alert-seed-4",
         kind: "four",
-        label: "QUADRA EXECUTE",
-        sublabel: "Long-Range Highlight Triggered",
+        label: "In carnage, I bloom.",
+        sublabel: "Quartet Execution",
       },
     },
     overlay_url: "http://127.0.0.1:3844/overlay",
@@ -861,8 +890,8 @@ export async function runDemoMatchSimulation(): Promise<DemoSimResult> {
   mockStore.dashboard.overlay.last_alert = {
     id: `alert-sim-${Date.now()}`,
     kind: "four",
-    label: "IV — FOUR!",
-    sublabel: "Quadra Execute (Simulated)",
+    label: "In carnage, I bloom.",
+    sublabel: "Quartet Execution (Simulated)",
   };
   const flightPath = `${mockStore.dashboard.settings.library_dir}/flights/${matchId}.jsonl`;
   mockStore.dashboard.last_flight_log_path = flightPath;
@@ -898,6 +927,122 @@ export async function replayFlightRecording(
     flight_log_path: jsonlPath,
     used_real_obs: false,
   };
+}
+
+export async function listObsScenes(): Promise<string[]> {
+  if (isTauriRuntime()) {
+    return invoke<string[]>("list_obs_scenes");
+  }
+  await delay(140);
+  return ["League Gameplay", "Client / Lobby", "Starting Soon", "BRB"];
+}
+
+export async function triggerSceneCut(
+  targetMode: "to_game" | "to_lobby"
+): Promise<OverlayState> {
+  if (isTauriRuntime()) {
+    return invoke<OverlayState>("trigger_scene_cut", { targetMode });
+  }
+  await delay(160);
+  const overlay = mockStore.dashboard.overlay;
+  if (targetMode === "to_game") {
+    overlay.in_active_match = true;
+    overlay.transition_stinger = {
+      id: `stinger-${Date.now()}`,
+      kind: "to_game",
+      headline: "The stage is set.",
+      subline: overlay.active_skin_name ?? "Performance Begins",
+      theme: overlay.overlay_theme,
+    };
+  } else {
+    overlay.in_active_match = false;
+    overlay.transition_stinger = {
+      id: `stinger-${Date.now()}`,
+      kind: "to_lobby",
+      headline: "Curtain call.",
+      subline: overlay.last_played_skin_name ?? "Returning to Client",
+      theme: overlay.last_played_skin_theme,
+    };
+  }
+  emitMockEvent("overlay:updated", overlay);
+  return structuredClone(overlay);
+}
+
+export async function prepareEditorProxy(
+  clipId: string
+): Promise<ProxyMediaResult> {
+  if (isTauriRuntime()) {
+    return invoke<ProxyMediaResult>("prepare_editor_proxy", { clipId });
+  }
+  await delay(140);
+  const clip = mockStore.clips.find((c) => c.id === clipId);
+  return {
+    clip_id: clipId,
+    proxy_url: clip?.rendered_media_url ?? clip?.raw_media_url ?? "",
+    duration_sec: clip?.duration_sec ?? 12.0,
+  };
+}
+
+export async function getAudioWaveform(
+  trackId: string
+): Promise<AudioWaveformPeaks> {
+  if (isTauriRuntime()) {
+    return invoke<AudioWaveformPeaks>("get_audio_waveform", { trackId });
+  }
+  await delay(90);
+  const track = mockStore.musicTracks.find((t) => t.id === trackId);
+  const duration = track?.duration_sec ?? 90.0;
+  let seed = 0;
+  for (let i = 0; i < trackId.length; i += 1) {
+    seed = (seed * 31 + trackId.charCodeAt(i)) >>> 0;
+  }
+  const barCount = 96;
+  const peaks: number[] = Array.from({ length: barCount }, (_, idx) => {
+    const beat = idx % 8 === 0 ? 0.34 : idx % 4 === 0 ? 0.2 : 0.0;
+    const wave =
+      0.38 +
+      0.28 * Math.abs(Math.sin((idx + (seed % 11)) * 0.43)) +
+      0.14 * Math.abs(Math.cos((idx + (seed % 7)) * 0.91));
+    return Number(Math.min(0.98, Math.max(0.12, wave + beat)).toFixed(2));
+  });
+  return {
+    track_id: trackId,
+    duration_sec: duration,
+    peaks,
+  };
+}
+
+export async function renderEditorProject(
+  project: EditorProject
+): Promise<EditorExportResult> {
+  if (isTauriRuntime()) {
+    return invoke<EditorExportResult>("render_editor_project", { project });
+  }
+  await delay(650);
+  const totalDuration = project.segments.reduce(
+    (sum, seg) =>
+      sum + Math.max(0.25, (seg.out_sec - seg.in_sec) / Math.max(0.25, seg.speed)),
+    0
+  );
+  const firstClip = project.segments[0]
+    ? mockStore.clips.find((c) => c.id === project.segments[0].clip_id)
+    : undefined;
+  const slug =
+    project.title
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "") || "studio_short";
+  const result: EditorExportResult = {
+    output_path: `${mockStore.dashboard.settings.library_dir}/shorts/${slug}_9x16.mp4`,
+    media_url: firstClip?.rendered_media_url ?? firstClip?.raw_media_url ?? "",
+    duration_sec: Number(Math.max(0.5, totalDuration).toFixed(2)),
+    width: 1080,
+    height: 1920,
+    title: project.title.trim() || "Untitled Short",
+  };
+  emitMockEvent("dashboard:updated", mockStore.dashboard);
+  return result;
 }
 
 export async function subscribeToStudioEvents(

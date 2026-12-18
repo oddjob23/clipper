@@ -1,8 +1,8 @@
 import { useRef } from "react";
-import { Film, Layers, Sliders, Tv, X } from "lucide-react";
+import { Film, Layers, Scissors, Sliders, Tv, X } from "lucide-react";
 import type { DashboardState } from "../types/contracts";
 
-export type StudioTabId = "clips" | "chamber" | "obs" | "settings";
+export type StudioTabId = "clips" | "editor" | "chamber" | "obs" | "settings";
 
 export interface StudioTabDef {
   id: StudioTabId;
@@ -12,6 +12,11 @@ export interface StudioTabDef {
 
 export const STUDIO_TABS: StudioTabDef[] = [
   { id: "clips", label: "Clips", subtitle: "9:16 trim & recovery vault" },
+  {
+    id: "editor",
+    label: "Editor",
+    subtitle: "Studio Editor · Multi-track NLE & GPU 9:16 export",
+  },
   { id: "chamber", label: "Montages", subtitle: "4-slot rapid-cut builder" },
   {
     id: "obs",
@@ -46,6 +51,7 @@ export function SidebarNav({
 }: SidebarNavProps) {
   const tabRefs = useRef<Record<StudioTabId, HTMLButtonElement | null>>({
     clips: null,
+    editor: null,
     chamber: null,
     obs: null,
     settings: null,
@@ -80,6 +86,8 @@ export function SidebarNav({
     switch (id) {
       case "clips":
         return <Film className="h-4 w-4 shrink-0" aria-hidden="true" />;
+      case "editor":
+        return <Scissors className="h-4 w-4 shrink-0" aria-hidden="true" />;
       case "chamber":
         return <Layers className="h-4 w-4 shrink-0" aria-hidden="true" />;
       case "obs":
@@ -189,6 +197,12 @@ export function SidebarNav({
                     </span>
                   )}
 
+                  {tab.id === "editor" && (
+                    <span className="rounded-xs bg-surface-3 px-1.5 py-0.5 text-[10px] font-medium text-ink-subtle">
+                      NLE
+                    </span>
+                  )}
+
                   {tab.id === "chamber" && (
                     <span
                       className={`tabular-nums rounded-xs px-1.5 py-0.5 text-[11px] font-medium ${
@@ -290,6 +304,17 @@ export function SidebarNav({
                 title={dashboard.ffmpeg_encoder}
               >
                 {dashboard.ffmpeg_encoder}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-ink-subtle">Proxy</span>
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-ink-muted">
+                <span
+                  className="h-1.5 w-1.5 rounded-full bg-success"
+                  aria-hidden="true"
+                />
+                <span>Low-CPU Ready</span>
               </span>
             </div>
 

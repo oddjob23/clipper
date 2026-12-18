@@ -14,7 +14,83 @@ export type OverlaySkinTheme =
   | "high_noon"
   | "dark_cosmic"
   | "blood_moon"
-  | "project";
+  | "project"
+  | "shan_hai"
+  | "empyrean"
+  | "soul_fighter"
+  | "mythmaker";
+
+export interface OverlayTransition {
+  id: string;
+  kind: string;
+  headline: string;
+  subline: string;
+  theme: OverlaySkinTheme;
+}
+
+export type EditorSegmentFx =
+  | "none"
+  | "flash_cut"
+  | "zoom_punch"
+  | "shake_impact"
+  | "vignette";
+
+export type EditorCaptionPosition = "top" | "center" | "bottom";
+
+export type EditorAspectMode = "blur_backdrop" | "full_bleed";
+
+export interface EditorSegment {
+  id: string;
+  clip_id: string;
+  source_path: string;
+  in_sec: number;
+  out_sec: number;
+  speed: number;
+  fx: EditorSegmentFx;
+  pan_x_norm: number;
+}
+
+export interface EditorCaption {
+  id: string;
+  text: string;
+  start_sec: number;
+  end_sec: number;
+  position: EditorCaptionPosition;
+}
+
+export interface EditorProject {
+  title: string;
+  segments: EditorSegment[];
+  captions: EditorCaption[];
+  music_track_id: string | null;
+  music_offset_sec: number;
+  game_audio_volume: number;
+  music_audio_volume: number;
+  fade_out_music: boolean;
+  aspect_mode: EditorAspectMode;
+  watermark_enabled: boolean;
+}
+
+export interface EditorExportResult {
+  output_path: string;
+  media_url: string;
+  duration_sec: number;
+  width: number;
+  height: number;
+  title: string;
+}
+
+export interface AudioWaveformPeaks {
+  track_id: string;
+  duration_sec: number;
+  peaks: number[];
+}
+
+export interface ProxyMediaResult {
+  clip_id: string;
+  proxy_url: string;
+  duration_sec: number;
+}
 
 export type EditTemplate =
   | "jnr_signature"
@@ -113,6 +189,9 @@ export interface OverlayState {
   active_skin_id: number | null;
   active_skin_name: string | null;
   overlay_theme: OverlaySkinTheme;
+  last_played_skin_theme: OverlaySkinTheme;
+  last_played_skin_name: string | null;
+  transition_stinger: OverlayTransition | null;
   session_wins: number;
   session_losses: number;
   current_kills: number;
@@ -138,6 +217,11 @@ export interface AppSettings {
   watermark_enabled: boolean;
   flight_recorder_enabled: boolean;
   next_sniper_part_number: number;
+  auto_switch_scenes: boolean;
+  game_scene_name: string | null;
+  lobby_scene_name: string | null;
+  last_played_skin_theme: OverlaySkinTheme;
+  last_played_skin_name: string | null;
 }
 
 export interface DashboardState {
