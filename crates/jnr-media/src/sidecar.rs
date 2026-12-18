@@ -75,6 +75,7 @@ fn candidate_dirs(override_dir: Option<&Path>) -> Vec<PathBuf> {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(exe_dir) = exe.parent() {
             dirs.push(exe_dir.join("bin"));
+            dirs.push(exe_dir.join("resources").join("bin"));
             dirs.push(exe_dir.to_path_buf());
         }
     }

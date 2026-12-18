@@ -30,7 +30,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 9
+          version: 12
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -49,13 +49,15 @@ jobs:
           Add-Content -Path $env:GITHUB_PATH -Value $binPath
           Write-Host "Added $binPath to GITHUB_PATH"
 
-      - name: Verify FFmpeg binaries exist
+      - name: Verify sidecar binaries exist
         shell: pwsh
         run: |
           if (-not (Test-Path "src-tauri\bin\ffmpeg.exe")) { throw "Missing src-tauri\bin\ffmpeg.exe" }
           if (-not (Test-Path "src-tauri\bin\ffprobe.exe")) { throw "Missing src-tauri\bin\ffprobe.exe" }
+          if (-not (Test-Path "src-tauri\bin\yt-dlp.exe")) { throw "Missing src-tauri\bin\yt-dlp.exe" }
           ffmpeg -version | Select-Object -First 1
           ffprobe -version | Select-Object -First 1
+          yt-dlp --version
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile

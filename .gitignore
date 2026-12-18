@@ -9,3 +9,4 @@
 .idea/
 src-tauri/bin/ffmpeg.exe
 src-tauri/bin/ffprobe.exe
+src-tauri/bin/yt-dlp.exe

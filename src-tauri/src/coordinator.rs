@@ -717,6 +717,9 @@ impl StudioCoordinator {
 
         let output_template = import_dir.join("%(id)s.%(ext)s");
         let mut cmd = jnr_media::new_command(&yt_dlp_bin);
+        if let Some(ffmpeg_dir) = self.sidecar.ffmpeg_path().parent() {
+            cmd.arg("--ffmpeg-location").arg(ffmpeg_dir);
+        }
         cmd.arg("--no-playlist")
             .arg("--no-progress")
             .args([
@@ -1008,6 +1011,9 @@ impl StudioCoordinator {
                 )?;
                 let tmp_template = music_dir.join(format!(".tmp_{id}.%(ext)s"));
                 let mut cmd = jnr_media::new_command(&yt_dlp_bin);
+                if let Some(ffmpeg_dir) = self.sidecar.ffmpeg_path().parent() {
+                    cmd.arg("--ffmpeg-location").arg(ffmpeg_dir);
+                }
                 cmd.arg("--no-playlist")
                     .arg("--no-progress")
                     .args([
@@ -2295,6 +2301,7 @@ fn find_yt_dlp_binary() -> Option<PathBuf> {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(parent) = exe.parent() {
             dirs.push(parent.join("bin"));
+            dirs.push(parent.join("resources").join("bin"));
             dirs.push(parent.to_path_buf());
         }
     }
