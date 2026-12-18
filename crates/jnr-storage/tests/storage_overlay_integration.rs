@@ -269,6 +269,11 @@ async fn overlay_server_html_state_websocket_and_media_byte_range() {
     let html = overlay_resp.text().await.expect("overlay html body");
     assert!(html.contains("background: transparent"));
     assert!(!html.contains("JHIN OTP"));
+    assert!(!html.contains("dot-riot"));
+    assert!(!html.contains("dot-obs"));
+    assert!(!html.contains(">CLIPS<"));
+    assert!(!html.contains("id=\"reel-counter\""));
+    assert!(html.contains(">HIGHLIGHTS<"));
     assert!(html.contains("/overlay-assets/hud-emblem.png"));
     assert!(html.contains("/overlay-assets/alert-crest.png"));
     assert!(html.contains("/overlay-assets/minimap-shield.png"));
