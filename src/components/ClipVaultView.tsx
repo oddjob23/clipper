@@ -918,7 +918,7 @@ export function ClipVaultView({
               }`}
             >
               <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>YT UI Guide</span>
+              <span>YouTube UI</span>
             </button>
           </div>
 
