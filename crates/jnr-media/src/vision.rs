@@ -42,10 +42,10 @@ impl VisionAnalyzer {
 
         let w = VISION_W as usize;
         let h = VISION_H as usize;
-        let roi_x0 = (w * 36) / 100;
-        let roi_x1 = (w * 64) / 100;
-        let roi_y0 = (h * 72) / 100;
-        let roi_y1 = (h * 83) / 100;
+        let roi_x0 = (w * 30) / 100;
+        let roi_x1 = (w * 70) / 100;
+        let roi_y0 = (h * 60) / 100;
+        let roi_y1 = (h * 84) / 100;
 
         let vig_y1 = (h * 14) / 100;
         let vig_x_left = (w * 14) / 100;
@@ -66,7 +66,7 @@ impl VisionAnalyzer {
                 for x in roi_x0..roi_x1 {
                     let off = (y * w + x) * 3;
                     let (hue, sat, val) = rgb_to_hsv(frame[off], frame[off + 1], frame[off + 2]);
-                    if (175.0..=305.0).contains(&hue) && sat > 0.42 && val > 0.50 {
+                    if (148.0..=305.0).contains(&hue) && sat > 0.38 && val > 0.48 {
                         run += 1;
                         if run > frame_max_run {
                             frame_max_run = run;

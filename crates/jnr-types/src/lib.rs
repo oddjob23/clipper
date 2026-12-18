@@ -19,6 +19,27 @@ pub enum ShortFormat {
     SniperMontage,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OverlaySkinTheme {
+    #[default]
+    Default,
+    HighNoon,
+    DarkCosmic,
+    BloodMoon,
+    Project,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EditTemplate {
+    #[default]
+    JnrSignature,
+    SniperPunch,
+    ClutchImpact,
+    CleanVertical,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PanKeyframe {
     pub time_sec: f64,
@@ -50,6 +71,10 @@ pub enum RiotLifecycleEvent {
         match_id: String,
         active_player_name: String,
         champion_name: String,
+        #[serde(default)]
+        skin_id: Option<u32>,
+        #[serde(default)]
+        skin_name: Option<String>,
     },
     CandidateDetected(CandidateEvent),
     StatsUpdated {
@@ -88,6 +113,8 @@ pub struct ClipRecord {
     pub used_in_montage_id: Option<String>,
     pub is_recovered_from_short: bool,
     pub preserve_original_audio: bool,
+    #[serde(default)]
+    pub edit_template: EditTemplate,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -154,6 +181,12 @@ pub struct OverlayState {
     pub obs_connected: bool,
     pub obs_recording: bool,
     pub active_champion: String,
+    #[serde(default)]
+    pub active_skin_id: Option<u32>,
+    #[serde(default)]
+    pub active_skin_name: Option<String>,
+    #[serde(default)]
+    pub overlay_theme: OverlaySkinTheme,
     pub session_wins: u32,
     pub session_losses: u32,
     pub current_kills: u32,
@@ -173,6 +206,9 @@ impl Default for OverlayState {
             obs_connected: false,
             obs_recording: false,
             active_champion: "Jhin".to_string(),
+            active_skin_id: None,
+            active_skin_name: None,
+            overlay_theme: OverlaySkinTheme::Default,
             session_wins: 0,
             session_losses: 0,
             current_kills: 0,

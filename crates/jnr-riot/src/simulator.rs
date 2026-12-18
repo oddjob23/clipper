@@ -352,6 +352,9 @@ fn make_snapshot(
         "allPlayers": [
             {
                 "championName": "Jhin",
+                "skinID": 1,
+                "skinName": "High Noon Jhin",
+                "rawSkinName": "game_character_skin_displayname_Jhin_1",
                 "riotId": "JNR#EUW",
                 "riotIdGameName": "JNR",
                 "summonerName": "JNR#EUW",

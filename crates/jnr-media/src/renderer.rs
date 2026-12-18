@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use image::{Rgba, RgbaImage};
-use jnr_types::{PanKeyframe, PlayTag};
+use jnr_types::{EditTemplate, PanKeyframe, PlayTag};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use tracing::debug;
@@ -23,6 +23,8 @@ pub struct RenderShortOptions {
     pub music_track_path: Option<PathBuf>,
     pub game_audio_volume: f32,
     pub music_audio_volume: f32,
+    #[serde(default)]
+    pub edit_template: EditTemplate,
 }
 
 impl Default for RenderShortOptions {
@@ -37,6 +39,7 @@ impl Default for RenderShortOptions {
             music_track_path: None,
             game_audio_volume: 0.65,
             music_audio_volume: 0.45,
+            edit_template: EditTemplate::JnrSignature,
         }
     }
 }
@@ -157,11 +160,40 @@ impl MediaRenderer {
 
         let iw = probe.width;
         let ih_even = (probe.height & !1).max(2);
-        let crop_w = if (iw as f64) <= (probe.height as f64) * 0.90 {
-            (iw & !1).max(2)
-        } else {
-            let target = ((probe.height as f64) * 0.88).round() as u32;
-            (target & !1).min(iw & !1).max(2)
+        let template = opts.edit_template;
+        let crop_w = match template {
+            EditTemplate::CleanVertical => {
+                // Full-bleed 9:16 edge-to-edge slice of source video.
+                let target = ((probe.height as f64) * (9.0 / 16.0)).round() as u32;
+                (target & !1).min(iw & !1).max(2)
+            }
+            EditTemplate::SniperPunch => {
+                // Tall sniper framing (~72% height aspect ratio, ~1080x1500) + vignette punch.
+                if (iw as f64) <= (probe.height as f64) * 0.76 {
+                    (iw & !1).max(2)
+                } else {
+                    let target = ((probe.height as f64) * 0.72).round() as u32;
+                    (target & !1).min(iw & !1).max(2)
+                }
+            }
+            EditTemplate::ClutchImpact => {
+                // Focused duel framing (~82% height aspect ratio) + final-beat slow-mo.
+                if (iw as f64) <= (probe.height as f64) * 0.85 {
+                    (iw & !1).max(2)
+                } else {
+                    let target = ((probe.height as f64) * 0.82).round() as u32;
+                    (target & !1).min(iw & !1).max(2)
+                }
+            }
+            EditTemplate::JnrSignature => {
+                // Signature 1080x1228 center stage over blurred backdrop preserving full HUD.
+                if (iw as f64) <= (probe.height as f64) * 0.90 {
+                    (iw & !1).max(2)
+                } else {
+                    let target = ((probe.height as f64) * 0.88).round() as u32;
+                    (target & !1).min(iw & !1).max(2)
+                }
+            }
         };
 
         // Shift keyframe timestamps relative to trim_start when `-ss` precedes `-i`.
@@ -174,7 +206,12 @@ impl MediaRenderer {
             })
             .collect();
 
-        let crop_x_expr = if opts.is_curtain_call || shifted_kfs.is_empty() || crop_w >= iw {
+        let use_center_lock =
+            (opts.is_curtain_call && template != EditTemplate::CleanVertical)
+                || template == EditTemplate::SniperPunch
+                || shifted_kfs.is_empty()
+                || crop_w >= iw;
+        let crop_x_expr = if use_center_lock {
             "(iw-ow)/2".to_string()
         } else {
             build_piecewise_pan_x_expr(&shifted_kfs, iw, crop_w)
@@ -228,29 +265,67 @@ impl MediaRenderer {
             None
         };
 
+        let apply_slowmo = template == EditTemplate::ClutchImpact && eff_dur >= 3.2;
+        let split_t = (eff_dur - 1.3).max(1.0);
         let mut filter_parts = Vec::new();
-        filter_parts.push(
-            "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=24:3,eq=brightness=-0.08,setsar=1[bg]"
-                .to_string(),
-        );
-        filter_parts.push(format!(
-            "[0:v]crop={crop_w}:{ih_even}:'{crop_x_expr}':0,scale=1080:-2,setsar=1[fg]"
-        ));
 
-        if let Some(wm_idx) = watermark_idx {
-            filter_parts.push("[bg][fg]overlay=(W-w)/2:(H-h)/2[base]".to_string());
+        let v_grade = match template {
+            EditTemplate::JnrSignature => "eq=contrast=1.06:saturation=1.12",
+            EditTemplate::SniperPunch => "eq=contrast=1.09:saturation=1.16,vignette=PI/6",
+            EditTemplate::ClutchImpact => "eq=contrast=1.08:saturation=1.14,vignette=PI/5",
+            EditTemplate::CleanVertical => "eq=contrast=1.05:saturation=1.10",
+        };
+
+        if template == EditTemplate::CleanVertical {
             filter_parts.push(format!(
-                "[base][{wm_idx}:v]overlay=(W-w)/2:72,fps=60,format=yuv420p[vout]"
+                "[0:v]crop={crop_w}:{ih_even}:'{crop_x_expr}':0,scale=1080:1920,{v_grade},setsar=1[fg]"
             ));
+            if let Some(wm_idx) = watermark_idx {
+                filter_parts.push(format!(
+                    "[fg][{wm_idx}:v]overlay=(W-w)/2:72,fps=60,format=yuv420p[vout]"
+                ));
+            } else {
+                filter_parts.push("[fg]fps=60,format=yuv420p[vout]".to_string());
+            }
         } else {
             filter_parts.push(
-                "[bg][fg]overlay=(W-w)/2:(H-h)/2,fps=60,format=yuv420p[vout]".to_string(),
+                "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=24:3,eq=brightness=-0.08,setsar=1[bg]"
+                    .to_string(),
             );
+            filter_parts.push(format!(
+                "[0:v]crop={crop_w}:{ih_even}:'{crop_x_expr}':0,scale=1080:-2,{v_grade},setsar=1[fg]"
+            ));
+
+            if let Some(wm_idx) = watermark_idx {
+                filter_parts.push("[bg][fg]overlay=(W-w)/2:(H-h)/2[base]".to_string());
+                if apply_slowmo {
+                    filter_parts.push(format!(
+                        "[base][{wm_idx}:v]overlay=(W-w)/2:72,fps=60[vraw]"
+                    ));
+                } else {
+                    filter_parts.push(format!(
+                        "[base][{wm_idx}:v]overlay=(W-w)/2:72,fps=60,format=yuv420p[vout]"
+                    ));
+                }
+            } else if apply_slowmo {
+                filter_parts.push("[bg][fg]overlay=(W-w)/2:(H-h)/2,fps=60[vraw]".to_string());
+            } else {
+                filter_parts.push(
+                    "[bg][fg]overlay=(W-w)/2:(H-h)/2,fps=60,format=yuv420p[vout]".to_string(),
+                );
+            }
+        }
+
+        if apply_slowmo {
+            filter_parts.push(format!(
+                "[vraw]split=2[vp1][vp2];[vp1]trim=start=0:end={split_t:.3},setpts=PTS-STARTPTS[v1];[vp2]trim=start={split_t:.3},setpts=(PTS-STARTPTS)/0.78[v2];[v1][v2]concat=n=2:v=1:a=0,fps=60,format=yuv420p[vout]"
+            ));
         }
 
         // Audio graph construction.
         let fade_dur = 0.7_f64.min(eff_dur * 0.5);
         let fade_start = (eff_dur - fade_dur).max(0.0);
+        let audio_dest = if apply_slowmo { "[araw]" } else { "[aout]" };
         if let Some(m_idx) = music_idx {
             let m_vol = opts.music_audio_volume.max(0.0);
             filter_parts.push(format!(
@@ -261,26 +336,30 @@ impl MediaRenderer {
                 filter_parts.push(format!(
                     "[0:a]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS,volume={g_vol:.3}[gam]"
                 ));
-                filter_parts.push(
-                    "[gam][mus]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]"
-                        .to_string(),
-                );
+                filter_parts.push(format!(
+                    "[gam][mus]amix=inputs=2:duration=first:dropout_transition=2:normalize=0{audio_dest}"
+                ));
             } else {
-                filter_parts.push("[mus]anull[aout]".to_string());
+                filter_parts.push(format!("[mus]anull{audio_dest}"));
             }
         } else if probe.has_audio && opts.preserve_original_audio {
-            filter_parts.push(
-                "[0:a]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[aout]"
-                    .to_string(),
-            );
+            filter_parts.push(format!(
+                "[0:a]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS{audio_dest}"
+            ));
         } else if probe.has_audio {
             let g_vol = opts.game_audio_volume.max(0.0);
             filter_parts.push(format!(
-                "[0:a]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS,volume={g_vol:.3}[aout]"
+                "[0:a]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS,volume={g_vol:.3}{audio_dest}"
             ));
         } else if let Some(s_idx) = silence_idx {
             filter_parts.push(format!(
-                "[{s_idx}:a]atrim=0:{eff_dur:.3},asetpts=PTS-STARTPTS[aout]"
+                "[{s_idx}:a]atrim=0:{eff_dur:.3},asetpts=PTS-STARTPTS{audio_dest}"
+            ));
+        }
+
+        if apply_slowmo {
+            filter_parts.push(format!(
+                "[araw]asplit=2[ap1][ap2];[ap1]atrim=start=0:end={split_t:.3},asetpts=PTS-STARTPTS[a1];[ap2]atrim=start={split_t:.3},asetpts=PTS-STARTPTS,atempo=0.78[a2];[a1][a2]concat=n=2:v=0:a=1[aout]"
             ));
         }
 
