@@ -52,6 +52,7 @@ fn sample_clip(
         used_in_montage_id: None,
         is_recovered_from_short: is_recovered,
         preserve_original_audio: false,
+        edit_template: Default::default(),
     }
 }
 
@@ -234,6 +235,9 @@ async fn overlay_server_html_state_websocket_and_media_byte_range() {
         obs_connected: true,
         obs_recording: false,
         active_champion: "Jhin".to_string(),
+        active_skin_id: None,
+        active_skin_name: None,
+        overlay_theme: Default::default(),
         session_wins: 2,
         session_losses: 1,
         current_kills: 4,
@@ -277,6 +281,12 @@ async fn overlay_server_html_state_websocket_and_media_byte_range() {
     assert!(html.contains("/overlay-assets/hud-emblem.png"));
     assert!(html.contains("/overlay-assets/alert-crest.png"));
     assert!(html.contains("/overlay-assets/minimap-shield.png"));
+    assert!(html.contains("id=\"hud-emblem-img\""));
+    assert!(html.contains("id=\"minimap-bg\""));
+    assert!(html.contains("[data-theme=\"high_noon\"]"));
+    assert!(html.contains("[data-theme=\"dark_cosmic\"]"));
+    assert!(html.contains("[data-theme=\"blood_moon\"]"));
+    assert!(html.contains("[data-theme=\"project\"]"));
     assert!(html.contains("IV — FOUR!"));
     assert!(html.contains("@jnrgames1"));
     assert!(html.contains("QUEUE HIGHLIGHTS REEL"));
@@ -288,6 +298,14 @@ async fn overlay_server_html_state_websocket_and_media_byte_range() {
         "/overlay-assets/hud-emblem.png",
         "/overlay-assets/alert-crest.png",
         "/overlay-assets/minimap-shield.png",
+        "/overlay-assets/themes/high_noon-emblem.png",
+        "/overlay-assets/themes/high_noon-shield.png",
+        "/overlay-assets/themes/dark_cosmic-emblem.png",
+        "/overlay-assets/themes/dark_cosmic-shield.png",
+        "/overlay-assets/themes/blood_moon-emblem.png",
+        "/overlay-assets/themes/blood_moon-shield.png",
+        "/overlay-assets/themes/project-emblem.png",
+        "/overlay-assets/themes/project-shield.png",
     ] {
         let asset_resp = client
             .get(format!("{}{}", handle.base_url(), asset_path))
