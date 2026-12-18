@@ -455,3 +455,21 @@ pub struct ObsStatus {
     pub current_scene: Option<String>,
     pub message: String,
 }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StreamChapter {
+    pub offset_sec: f64,
+    pub timestamp_label: String,
+    pub title: String,
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StreamChaptersResult {
+    pub source_flight_log: String,
+    pub output_path: String,
+    pub chapters: Vec<StreamChapter>,
+    pub youtube_text: String,
+    pub total_matches: usize,
+    pub total_highlights: usize,
+}

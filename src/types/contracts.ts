@@ -270,3 +270,19 @@ export interface ObsStatus {
   current_scene: string | null;
   message: string;
 }
+
+export interface StreamChapter {
+  offset_sec: number;
+  timestamp_label: string;
+  title: string;
+  kind: string;
+}
+
+export interface StreamChaptersResult {
+  source_flight_log: string;
+  output_path: string;
+  chapters: StreamChapter[];
+  youtube_text: string;
+  total_matches: number;
+  total_highlights: number;
+}

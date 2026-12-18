@@ -9,13 +9,17 @@ use jnr_media::{
     SyntheticFixtureGenerator, VisionAnalyzer,
 };
 use jnr_obs::{MockObsConfig, MockObsServer, ObsController};
-use jnr_riot::{resolve_overlay_skin_theme, RiotPoller, RiotSimulator};
+use jnr_riot::{
+    format_youtube_chapters_text, format_youtube_timestamp, generate_chapters_from_flight_log,
+    resolve_overlay_skin_theme, RiotPoller, RiotSimulator,
+};
 use jnr_storage::{new_overlay_alert, OverlayServer, OverlayServerHandle, StorageDb};
 use jnr_types::{
     AppSettings, AudioWaveformPeaks, CandidateEvent, ClipFilter, ClipRecord, CoverExportResult,
     DashboardState, DemoSimResult, EditTemplate, EditorExportResult, EditorProject, MontageRecord,
     MontageRequest, MusicTrack, ObsStatus, OverlayInstantReplay, OverlaySkinTheme, OverlayState,
     OverlayTransition, PlayTag, ProxyMediaResult, RecoveredShortImportResult, RiotLifecycleEvent,
+    StreamChapter, StreamChaptersResult,
 };
 use parking_lot::Mutex;
 use tokio::sync::mpsc;
@@ -263,6 +267,8 @@ impl StudioCoordinator {
                             {
                                 let _ = this.trigger_scene_cut("to_lobby").await;
                             }
+                            let last_log = this.last_flight_log_path.lock().clone();
+                            let _ = this.generate_stream_chapters(last_log, None);
                             this.emit_overlay_and_dashboard();
                         }
                     }
@@ -1540,6 +1546,120 @@ impl StudioCoordinator {
         self.overlay.current_state()
     }
 
+    /// Feature #9: Parses Riot telemetry `.jsonl` logs (or synthesizes from captured clips) into copy-ready YouTube stream chapters.
+    pub fn generate_stream_chapters(
+        &self,
+        flight_log_path: Option<String>,
+        vod_offset_sec: Option<f64>,
+    ) -> Result<StreamChaptersResult> {
+        let offset = vod_offset_sec.unwrap_or(0.0).max(0.0);
+        let flights_dir = self.library_dir.join("flights");
+        let resolved_log = resolve_flight_log_candidate(
+            flight_log_path.as_deref(),
+            self.last_flight_log_path.lock().as_deref(),
+            &flights_dir,
+        );
+
+        let (chapters, youtube_text, total_matches, total_highlights, source_label) =
+            if let Some(ref path) = resolved_log {
+                match generate_chapters_from_flight_log(path, offset) {
+                    Ok((chaps, text, matches, highlights)) if !chaps.is_empty() => (
+                        chaps,
+                        text,
+                        matches,
+                        highlights,
+                        path.to_string_lossy().to_string(),
+                    ),
+                    _ => self.synthesize_chapters_from_clips(offset)?,
+                }
+            } else {
+                self.synthesize_chapters_from_clips(offset)?
+            };
+
+        let chapters_dir = self.library_dir.join("chapters");
+        std::fs::create_dir_all(&chapters_dir)?;
+        let out_file = format!("stream_chapters_{}.txt", Utc::now().format("%Y%m%d_%H%M%S"));
+        let out_path = chapters_dir.join(out_file);
+        std::fs::write(&out_path, &youtube_text)?;
+        let _ = std::fs::write(chapters_dir.join("latest_stream_chapters.txt"), &youtube_text);
+
+        Ok(StreamChaptersResult {
+            source_flight_log: source_label,
+            output_path: out_path.to_string_lossy().to_string(),
+            chapters,
+            youtube_text,
+            total_matches,
+            total_highlights,
+        })
+    }
+
+    fn synthesize_chapters_from_clips(
+        &self,
+        vod_offset_sec: f64,
+    ) -> Result<(Vec<StreamChapter>, String, usize, usize, String)> {
+        let clips = self.db.list_clips(&ClipFilter::default())?;
+        let mut chapters = vec![StreamChapter {
+            offset_sec: 0.0,
+            timestamp_label: format_youtube_timestamp(0.0),
+            title: "Stream Start — Lobby".to_string(),
+            kind: "lobby".to_string(),
+        }];
+
+        let mut cursor = vod_offset_sec.max(15.0);
+        let mut ordered: Vec<_> = clips.into_iter().rev().collect();
+        if ordered.len() > 24 {
+            ordered = ordered.split_off(ordered.len() - 24);
+        }
+
+        if !ordered.is_empty() {
+            let game_t = cursor;
+            chapters.push(StreamChapter {
+                offset_sec: game_t,
+                timestamp_label: format_youtube_timestamp(game_t),
+                title: "Game 1 — Jhin Highlight Session".to_string(),
+                kind: "match_start".to_string(),
+            });
+            cursor += 90.0;
+        }
+
+        let highlight_count = ordered.len();
+        for clip in &ordered {
+            let enemy = clip
+                .enemy_champion
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("Enemy");
+            let label = if clip.tags.contains(&PlayTag::CurtainCall) {
+                format!("Curtain Call Snipe vs {enemy}")
+            } else if clip.tags.contains(&PlayTag::ClutchLowHp) {
+                format!("Low-HP Clutch vs {enemy}")
+            } else if clip.tags.contains(&PlayTag::Multikill) {
+                format!("Multikill vs {enemy}")
+            } else if clip.tags.contains(&PlayTag::ObjectiveSteal) {
+                "Objective Steal".to_string()
+            } else {
+                format!("1v1 Outplay vs {enemy}")
+            };
+            chapters.push(StreamChapter {
+                offset_sec: cursor,
+                timestamp_label: format_youtube_timestamp(cursor),
+                title: label,
+                kind: "highlight".to_string(),
+            });
+            cursor += 85.0;
+        }
+
+        let youtube_text = format_youtube_chapters_text(&chapters);
+        Ok((
+            chapters,
+            youtube_text,
+            usize::from(highlight_count > 0),
+            highlight_count,
+            "clip_library_fallback".to_string(),
+        ))
+    }
+
     pub async fn run_demo_match_simulation(&self) -> Result<DemoSimResult> {
         self.emit_sim_progress(
             "prepare",
@@ -1741,12 +1861,15 @@ impl StudioCoordinator {
             .process_recorded_match(&match_id, &final_source, raw_candidates)
             .await?;
 
+        let flight_log_str = flight_log_path.to_string_lossy().to_string();
+        let _ = self.generate_stream_chapters(Some(flight_log_str.clone()), None);
+
         self.emit_sim_progress("complete", "Simulation finished — Shorts ready", 100);
 
         Ok(DemoSimResult {
             match_id,
             clips,
-            flight_log_path: flight_log_path.to_string_lossy().to_string(),
+            flight_log_path: flight_log_str,
             used_real_obs,
         })
     }
@@ -2196,6 +2319,7 @@ fn ensure_library_dirs(root: &Path) -> Result<()> {
         "proxies",
         "exports",
         "covers",
+        "chapters",
         "music",
         "flights",
         "fixtures",
@@ -2264,4 +2388,34 @@ fn unix_ms() -> u128 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis()
+}
+
+fn resolve_flight_log_candidate(
+    explicit: Option<&str>,
+    last_known: Option<&str>,
+    flights_dir: &Path,
+) -> Option<PathBuf> {
+    for raw in [explicit, last_known].into_iter().flatten() {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            let p = PathBuf::from(trimmed);
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    let entries = std::fs::read_dir(flights_dir).ok()?;
+    let mut candidates: Vec<(SystemTime, PathBuf)> = entries
+        .filter_map(|res| res.ok())
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && p.extension().and_then(|s| s.to_str()) == Some("jsonl"))
+        .map(|p| {
+            let mtime = std::fs::metadata(&p)
+                .and_then(|m| m.modified())
+                .unwrap_or(UNIX_EPOCH);
+            (mtime, p)
+        })
+        .collect();
+    candidates.sort_by(|a, b| b.0.cmp(&a.0));
+    candidates.into_iter().next().map(|(_, p)| p)
 }
