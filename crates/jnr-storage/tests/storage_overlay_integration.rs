@@ -6,7 +6,7 @@ use jnr_types::{
     AppSettings, ClipFilter, ClipRecord, MontageRecord, MusicTrack, OverlayState, PanKeyframe,
     PlayTag,
 };
-use reqwest::header::{CONTENT_RANGE, RANGE};
+use reqwest::header::{CACHE_CONTROL, CONTENT_RANGE, CONTENT_TYPE, RANGE};
 use reqwest::StatusCode;
 use tempfile::tempdir;
 use tokio::time::timeout;
@@ -268,11 +268,52 @@ async fn overlay_server_html_state_websocket_and_media_byte_range() {
     assert_eq!(overlay_resp.status(), StatusCode::OK);
     let html = overlay_resp.text().await.expect("overlay html body");
     assert!(html.contains("background: transparent"));
-    assert!(html.contains("JHIN OTP"));
+    assert!(!html.contains("JHIN OTP"));
+    assert!(html.contains("/overlay-assets/hud-emblem.png"));
+    assert!(html.contains("/overlay-assets/alert-crest.png"));
+    assert!(html.contains("/overlay-assets/minimap-shield.png"));
     assert!(html.contains("IV — FOUR!"));
-    assert!(html.contains("@jnrgames1 • Daily Jhin Shorts"));
-    assert!(html.contains("IN QUEUE — JHIN HIGHLIGHTS"));
+    assert!(html.contains("@jnrgames1"));
+    assert!(html.contains("QUEUE HIGHLIGHTS REEL"));
     assert!(html.contains("tabular-nums"));
+
+    // 1b. Embedded PNG overlay assets return 200 OK, image/png, Cache-Control, and valid PNG bytes
+    const PNG_MAGIC: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+    for asset_path in [
+        "/overlay-assets/hud-emblem.png",
+        "/overlay-assets/alert-crest.png",
+        "/overlay-assets/minimap-shield.png",
+    ] {
+        let asset_resp = client
+            .get(format!("{}{}", handle.base_url(), asset_path))
+            .send()
+            .await
+            .unwrap_or_else(|e| panic!("GET {asset_path}: {e}"));
+        assert_eq!(asset_resp.status(), StatusCode::OK, "{asset_path} status");
+        assert_eq!(
+            asset_resp
+                .headers()
+                .get(CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
+            Some("image/png"),
+            "{asset_path} Content-Type"
+        );
+        assert_eq!(
+            asset_resp
+                .headers()
+                .get(CACHE_CONTROL)
+                .and_then(|v| v.to_str().ok()),
+            Some("public, max-age=3600"),
+            "{asset_path} Cache-Control"
+        );
+        let bytes = asset_resp.bytes().await.expect("asset PNG bytes");
+        assert!(bytes.len() > PNG_MAGIC.len(), "{asset_path} non-empty");
+        assert_eq!(
+            &bytes[..PNG_MAGIC.len()],
+            PNG_MAGIC,
+            "{asset_path} PNG magic header"
+        );
+    }
 
     // 2. GET /api/state returns JSON OverlayState
     let state_resp = client

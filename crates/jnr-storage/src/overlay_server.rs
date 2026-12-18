@@ -4,6 +4,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
+use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{Html, IntoResponse};
 use axum::routing::get;
 use axum::{Json, Router};
@@ -21,6 +22,10 @@ use uuid::Uuid;
 use crate::overlay_html::OVERLAY_HTML;
 
 pub const DEFAULT_OVERLAY_PORT: u16 = 3844;
+
+const OVERLAY_HUD_EMBLEM_PNG: &[u8] = include_bytes!("../assets/overlay-hud-emblem.png");
+const OVERLAY_ALERT_CREST_PNG: &[u8] = include_bytes!("../assets/overlay-alert-crest.png");
+const OVERLAY_MINIMAP_SHIELD_PNG: &[u8] = include_bytes!("../assets/overlay-minimap-shield.png");
 
 /// Helper to create a uniquely identified [`OverlayAlert`].
 pub fn new_overlay_alert(
@@ -92,6 +97,12 @@ impl OverlayServer {
             .route("/overlay", get(overlay_page_handler))
             .route("/api/state", get(api_state_handler))
             .route("/ws", get(ws_handler))
+            .route("/overlay-assets/hud-emblem.png", get(hud_emblem_handler))
+            .route("/overlay-assets/alert-crest.png", get(alert_crest_handler))
+            .route(
+                "/overlay-assets/minimap-shield.png",
+                get(minimap_shield_handler),
+            )
             .nest_service("/media", ServeDir::new(&media_root))
             .layer(CorsLayer::permissive())
             .with_state(Arc::clone(&shared));
@@ -198,6 +209,32 @@ impl OverlayServerHandle {
 
 async fn overlay_page_handler() -> Html<&'static str> {
     Html(OVERLAY_HTML)
+}
+
+fn png_asset_response(bytes: &'static [u8]) -> impl IntoResponse {
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, HeaderValue::from_static("image/png")),
+            (
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("public, max-age=3600"),
+            ),
+        ],
+        bytes,
+    )
+}
+
+async fn hud_emblem_handler() -> impl IntoResponse {
+    png_asset_response(OVERLAY_HUD_EMBLEM_PNG)
+}
+
+async fn alert_crest_handler() -> impl IntoResponse {
+    png_asset_response(OVERLAY_ALERT_CREST_PNG)
+}
+
+async fn minimap_shield_handler() -> impl IntoResponse {
+    png_asset_response(OVERLAY_MINIMAP_SHIELD_PNG)
 }
 
 async fn api_state_handler(State(shared): State<Arc<OverlayShared>>) -> Json<OverlayState> {
