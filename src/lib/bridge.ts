@@ -6,13 +6,76 @@ import type {
   ClipRecord,
   DashboardState,
   DemoSimResult,
+  EditTemplate,
   MontageRecord,
   MontageRequest,
   MusicTrack,
   ObsStatus,
+  OverlaySkinTheme,
   OverlayState,
+  PlayTag,
   RecoveredShortImportResult,
 } from "../types/contracts";
+
+export interface EditTemplateOption {
+  value: EditTemplate;
+  label: string;
+  description: string;
+}
+
+export const EDIT_TEMPLATE_OPTIONS: readonly EditTemplateOption[] = [
+  {
+    value: "jnr_signature",
+    label: "JNR Signature",
+    description: "Tall 75% HUD crop + dynamic pan",
+  },
+  {
+    value: "sniper_punch",
+    label: "Curtain Call Punch",
+    description: "Tight sniper crop + vignette grade",
+  },
+  {
+    value: "clutch_impact",
+    label: "Clutch Slow-Mo",
+    description: "0.78x impact beat finale + vignette",
+  },
+  {
+    value: "clean_vertical",
+    label: "Clean 9:16",
+    description: "Full-bleed edge-to-edge pan",
+  },
+];
+
+const TAG_HEADING_PRIORITY: readonly [PlayTag, string][] = [
+  ["curtain_call", "Curtain Call Snipe"],
+  ["solo1v1", "1v1 Outplay"],
+  ["clutch_low_hp", "Low-HP Clutch"],
+  ["multikill", "Multikill Play"],
+  ["objective_steal", "Objective Steal"],
+  ["recovered", "Recovered Short"],
+];
+
+export function formatClipHeading(
+  clip: Pick<ClipRecord, "enemy_champion" | "tags">
+): string {
+  const champ = clip.enemy_champion?.trim();
+  if (champ) {
+    return `vs ${champ}`;
+  }
+  for (const [tag, label] of TAG_HEADING_PRIORITY) {
+    if (clip.tags.includes(tag)) {
+      return label;
+    }
+  }
+  return "Highlight Clip";
+}
+
+export function formatEditTemplateLabel(template: EditTemplate): string {
+  return (
+    EDIT_TEMPLATE_OPTIONS.find((opt) => opt.value === template)?.label ??
+    "JNR Signature"
+  );
+}
 
 declare global {
   interface Window {
@@ -64,6 +127,7 @@ const initialMockClips: ClipRecord[] = [
     used_in_montage_id: null,
     is_recovered_from_short: false,
     preserve_original_audio: true,
+    edit_template: "jnr_signature",
   },
   {
     id: "clip-002",
@@ -89,6 +153,7 @@ const initialMockClips: ClipRecord[] = [
     used_in_montage_id: null,
     is_recovered_from_short: false,
     preserve_original_audio: true,
+    edit_template: "clutch_impact",
   },
   {
     id: "clip-003",
@@ -117,6 +182,7 @@ const initialMockClips: ClipRecord[] = [
     used_in_montage_id: null,
     is_recovered_from_short: false,
     preserve_original_audio: true,
+    edit_template: "sniper_punch",
   },
   {
     id: "clip-004",
@@ -143,6 +209,7 @@ const initialMockClips: ClipRecord[] = [
     used_in_montage_id: null,
     is_recovered_from_short: true,
     preserve_original_audio: false,
+    edit_template: "clean_vertical",
   },
   {
     id: "clip-005",
@@ -167,6 +234,7 @@ const initialMockClips: ClipRecord[] = [
     used_in_montage_id: "montage-part-11",
     is_recovered_from_short: false,
     preserve_original_audio: true,
+    edit_template: "jnr_signature",
   },
 ];
 
@@ -238,6 +306,9 @@ const mockStore: MockStore = {
       obs_connected: false,
       obs_recording: false,
       active_champion: "Kai'Sa",
+      active_skin_id: 1,
+      active_skin_name: "High Noon Jhin",
+      overlay_theme: "high_noon",
       session_wins: 3,
       session_losses: 1,
       current_kills: 8,
@@ -336,6 +407,55 @@ export async function retrimClip(
   return structuredClone(target);
 }
 
+export async function applyClipTemplate(
+  clipId: string,
+  editTemplate: EditTemplate
+): Promise<ClipRecord> {
+  if (isTauriRuntime()) {
+    return invoke<ClipRecord>("apply_clip_template", {
+      clipId,
+      editTemplate,
+    });
+  }
+  await delay(320);
+  const target = mockStore.clips.find((c) => c.id === clipId);
+  if (!target) {
+    throw new Error(`Clip ${clipId} not found`);
+  }
+  target.edit_template = editTemplate;
+  emitMockEvent("clip:updated", target);
+  return structuredClone(target);
+}
+
+export async function updateClipMetadata(
+  clipId: string,
+  enemyChampion: string | null,
+  tags: PlayTag[],
+  suggestedTitle: string
+): Promise<ClipRecord> {
+  if (isTauriRuntime()) {
+    return invoke<ClipRecord>("update_clip_metadata", {
+      clipId,
+      enemyChampion,
+      tags,
+      suggestedTitle,
+    });
+  }
+  await delay(200);
+  const target = mockStore.clips.find((c) => c.id === clipId);
+  if (!target) {
+    throw new Error(`Clip ${clipId} not found`);
+  }
+  const cleanedEnemy = enemyChampion?.trim() ? enemyChampion.trim() : null;
+  target.enemy_champion = cleanedEnemy;
+  target.tags = [...tags];
+  if (suggestedTitle.trim()) {
+    target.suggested_title = suggestedTitle.trim();
+  }
+  emitMockEvent("clip:updated", target);
+  return structuredClone(target);
+}
+
 export async function importEditedShorts(
   paths: string[],
   splitMontageCuts: boolean
@@ -377,6 +497,7 @@ export async function importEditedShorts(
         used_in_montage_id: null,
         is_recovered_from_short: true,
         preserve_original_audio: false,
+        edit_template: "jnr_signature",
       };
     });
     mockStore.clips.unshift(...imported);
@@ -433,6 +554,7 @@ export async function importYoutubeShort(
       used_in_montage_id: null,
       is_recovered_from_short: true,
       preserve_original_audio: false,
+      edit_template: "jnr_signature",
     };
   });
   mockStore.clips.unshift(...imported);
@@ -483,6 +605,7 @@ export async function runDemoRecoverEditedMontage(): Promise<
     used_in_montage_id: null,
     is_recovered_from_short: true,
     preserve_original_audio: false,
+    edit_template: "jnr_signature",
   }));
   mockStore.clips.unshift(...imported);
   syncCounts();
@@ -671,6 +794,18 @@ export async function setOverlayPreviewMode(
   return structuredClone(mockStore.dashboard.overlay);
 }
 
+export async function setOverlayTheme(
+  theme: OverlaySkinTheme
+): Promise<OverlayState> {
+  if (isTauriRuntime()) {
+    return invoke<OverlayState>("set_overlay_theme", { theme });
+  }
+  await delay(160);
+  mockStore.dashboard.overlay.overlay_theme = theme;
+  emitMockEvent("overlay:updated", mockStore.dashboard.overlay);
+  return structuredClone(mockStore.dashboard.overlay);
+}
+
 export async function runDemoMatchSimulation(): Promise<DemoSimResult> {
   if (isTauriRuntime()) {
     return invoke<DemoSimResult>("run_demo_match_simulation");
@@ -715,6 +850,7 @@ export async function runDemoMatchSimulation(): Promise<DemoSimResult> {
     used_in_montage_id: null,
     is_recovered_from_short: false,
     preserve_original_audio: true,
+    edit_template: "jnr_signature",
   };
   mockStore.clips.unshift(newClip);
   mockStore.dashboard.overlay.riot_connected = true;

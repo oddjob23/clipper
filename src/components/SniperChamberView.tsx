@@ -13,7 +13,11 @@ import {
   Trash2,
   Wand2,
 } from "lucide-react";
-import { buildSniperMontage } from "../lib/bridge";
+import {
+  buildSniperMontage,
+  formatClipHeading,
+  formatEditTemplateLabel,
+} from "../lib/bridge";
 import { copyToClipboard, formatSeconds, formatTagLabel } from "../lib/format";
 import type {
   ClipRecord,
@@ -336,9 +340,14 @@ export function SniperChamberView({
                           />
                         </div>
                       )}
-                      <p className="text-[12px] font-medium text-ink">
-                        vs {clip.enemy_champion ?? "Opponent"}
-                      </p>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-[12px] font-medium text-ink truncate">
+                          {formatClipHeading(clip)}
+                        </p>
+                        <span className="shrink-0 rounded-xs border border-hairline bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+                          {formatEditTemplateLabel(clip.edit_template)}
+                        </span>
+                      </div>
                       <p className="line-clamp-2 text-[11px] text-ink-muted">
                         {clip.suggested_title}
                       </p>
@@ -455,11 +464,14 @@ export function SniperChamberView({
                 className="flex items-center justify-between gap-3 rounded-lg border border-hairline bg-surface-2 p-2.5"
               >
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[12px] font-medium text-ink">
-                      vs {clip.enemy_champion ?? "Opponent"}
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="truncate text-[12px] font-medium text-ink">
+                      {formatClipHeading(clip)}
                     </span>
-                    <span className="tabular-nums font-mono text-[11px] text-ink-subtle">
+                    <span className="shrink-0 rounded-xs border border-hairline bg-surface-1 px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+                      {formatEditTemplateLabel(clip.edit_template)}
+                    </span>
+                    <span className="tabular-nums shrink-0 font-mono text-[11px] text-ink-subtle">
                       {formatSeconds(
                         Math.max(0.5, clip.trim_end_sec - clip.trim_start_sec)
                       )}

@@ -6,6 +6,7 @@ import {
   History,
   Layers,
   Loader2,
+  Palette,
   Plug,
   Radio,
   RefreshCw,
@@ -17,6 +18,7 @@ import {
   injectObsOverlay,
   replayFlightRecording,
   setOverlayPreviewMode,
+  setOverlayTheme,
   triggerTestOverlayAlert,
   updateSettings,
 } from "../lib/bridge";
@@ -24,7 +26,16 @@ import type {
   AppSettings,
   DashboardState,
   ObsStatus,
+  OverlaySkinTheme,
 } from "../types/contracts";
+
+const OVERLAY_THEME_OPTIONS: { value: OverlaySkinTheme; label: string }[] = [
+  { value: "default", label: "Obsidian Prism" },
+  { value: "high_noon", label: "High Noon" },
+  { value: "dark_cosmic", label: "Dark Cosmic" },
+  { value: "blood_moon", label: "Blood Moon" },
+  { value: "project", label: "PROJECT" },
+];
 
 interface ObsOverlaysViewProps {
   dashboard: DashboardState;
@@ -57,6 +68,7 @@ export function ObsOverlaysView({
   const [isConnecting, setIsConnecting] = useState(false);
   const [isInjecting, setIsInjecting] = useState(false);
   const [isReplaying, setIsReplaying] = useState(false);
+  const [isSettingTheme, setIsSettingTheme] = useState(false);
   const [iframeKey, setIframeKey] = useState(0);
   const previewStageRef = useRef<HTMLDivElement | null>(null);
   const [previewScale, setPreviewScale] = useState(0.5);
@@ -200,6 +212,24 @@ export function ObsOverlaysView({
       onNotify(
         err instanceof Error ? err.message : "Failed to toggle minimap shield."
       );
+    }
+  };
+
+  const handleSelectOverlayTheme = async (
+    theme: OverlaySkinTheme,
+    label: string
+  ) => {
+    setIsSettingTheme(true);
+    try {
+      await setOverlayTheme(theme);
+      await onRefreshDashboard();
+      onNotify(`Overlay theme switched to ${label}.`);
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : "Failed to update overlay theme."
+      );
+    } finally {
+      setIsSettingTheme(false);
     }
   };
 
@@ -515,6 +545,74 @@ export function ObsOverlaysView({
                   className="relative z-10 border-0 bg-transparent"
                 />
               </div>
+            </div>
+          </div>
+
+          {/* Skin-Synced Overlay Theme Switcher */}
+          <div className="space-y-2.5 border-t border-hairline pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Palette
+                  className="h-3.5 w-3.5 text-ink-subtle"
+                  aria-hidden="true"
+                />
+                <span className="text-[12px] font-medium text-ink">
+                  Skin-Synced Overlay Theme
+                </span>
+                {overlay.active_champion && (
+                  <span className="text-[11px] text-ink-subtle">
+                    · {overlay.active_champion}
+                  </span>
+                )}
+              </div>
+
+              <span className="status-badge">
+                <span
+                  aria-hidden="true"
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    overlay.active_skin_name ? "bg-success" : "bg-ink-tertiary"
+                  }`}
+                />
+                <span>
+                  {overlay.active_skin_name
+                    ? `Auto-Synced: ${overlay.active_skin_name}`
+                    : "Manual / Default"}
+                </span>
+              </span>
+            </div>
+
+            <div
+              role="group"
+              aria-label="Overlay skin theme"
+              className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5"
+            >
+              {OVERLAY_THEME_OPTIONS.map((option) => {
+                const active = overlay.overlay_theme === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={active}
+                    disabled={isSettingTheme}
+                    onClick={() =>
+                      handleSelectOverlayTheme(option.value, option.label)
+                    }
+                    className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[12px] font-medium transition-colors active:scale-[0.96] disabled:opacity-50 ${
+                      active
+                        ? "border-hairline-strong bg-surface-2 text-ink"
+                        : "border-hairline bg-canvas text-ink-subtle hover:border-hairline-strong hover:text-ink-muted"
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                        active ? "bg-primary" : "bg-ink-tertiary"
+                      }`}
+                    />
+                    <span className="truncate">{option.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
