@@ -4,19 +4,20 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Clipper — Jhin OBS Overlay (@jnrgames1)</title>
+  <meta name="color-scheme" content="dark" />
+  <title>Clipper — Broadcast OBS Overlay (@jnrgames1)</title>
   <style>
     :root {
-      --gold-bright: #f5d882;
-      --gold-mid: #c89b3c;
-      --gold-dim: rgba(200, 155, 60, 0.35);
-      --crimson-bright: #ef4444;
-      --crimson-mid: #991b1b;
-      --crimson-deep: #450a0a;
-      --obsidian: rgba(11, 10, 16, 0.86);
-      --obsidian-solid: #0b0a10;
-      --text-primary: #faf5e8;
-      --text-muted: #c7bba0;
+      --obsidian-bg: rgba(8, 11, 20, 0.84);
+      --obsidian-deep: rgba(5, 7, 14, 0.94);
+      --glass-border: rgba(148, 163, 255, 0.24);
+      --indigo: #6366f1;
+      --cyan: #22d3ee;
+      --crimson: #f43f5e;
+      --emerald: #22c55e;
+      --text-primary: #f8fafc;
+      --text-secondary: #cbd5e1;
+      --text-muted: #94a3b8;
     }
 
     * {
@@ -31,7 +32,7 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
       height: 100vh;
       overflow: hidden;
       background: transparent !important;
-      font-family: "Cinzel", "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+      font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
       color: var(--text-primary);
       -webkit-font-smoothing: antialiased;
       user-select: none;
@@ -44,106 +45,217 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
       pointer-events: none;
     }
 
-    /* 1. Top-left Session & Snipe HUD */
-    .hud-pill {
+    /* 1. Top-Left Chamfered Obsidian-Glass Live Telemetry Pill */
+    .hud-shell {
       position: absolute;
       top: 22px;
       left: 24px;
-      display: inline-flex;
-      align-items: center;
-      gap: 12px;
-      padding: 10px 18px;
-      border-radius: 10px;
-      background: linear-gradient(135deg, rgba(16, 12, 20, 0.92), rgba(32, 11, 16, 0.88));
-      border: 1px solid var(--gold-mid);
-      box-shadow:
-        0 10px 28px rgba(0, 0, 0, 0.55),
-        inset 0 1px 0 rgba(245, 216, 130, 0.25);
-      font-variant-numeric: tabular-nums;
-      letter-spacing: 0.04em;
+      filter: drop-shadow(0 14px 30px rgba(0, 0, 0, 0.65));
       transform: translateZ(0);
     }
 
-    .hud-crest {
-      width: 24px;
-      height: 24px;
+    .hud-pill {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 18px 8px 12px;
+      background: linear-gradient(135deg, rgba(13, 18, 32, 0.9), rgba(7, 10, 19, 0.86));
+      backdrop-filter: blur(14px) saturate(145%);
+      -webkit-backdrop-filter: blur(14px) saturate(145%);
+      clip-path: polygon(
+        12px 0%,
+        calc(100% - 10px) 0%,
+        100% 10px,
+        100% calc(100% - 12px),
+        calc(100% - 12px) 100%,
+        10px 100%,
+        0% calc(100% - 10px),
+        0% 12px
+      );
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.04em;
+      overflow: hidden;
+    }
+
+    /* Prismatic border rim + subtle travelling edge sheen */
+    .hud-pill::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      padding: 1px;
+      background: linear-gradient(
+        120deg,
+        rgba(34, 211, 238, 0.55),
+        rgba(99, 102, 241, 0.45) 45%,
+        rgba(244, 63, 94, 0.35) 80%,
+        rgba(34, 211, 238, 0.55)
+      );
+      -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask-composite: exclude;
+      pointer-events: none;
+    }
+
+    .hud-pill::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: -60%;
+      width: 45%;
+      height: 100%;
+      background: linear-gradient(
+        105deg,
+        transparent,
+        rgba(34, 211, 238, 0.14) 50%,
+        transparent
+      );
+      transform: skewX(-18deg);
+      animation: prismaticSheen 7s ease-in-out infinite;
+      pointer-events: none;
+    }
+
+    @keyframes prismaticSheen {
+      0%, 72% { left: -60%; opacity: 0; }
+      82% { opacity: 1; }
+      100% { left: 135%; opacity: 0; }
+    }
+
+    .hud-emblem-wrap {
+      width: 30px;
+      height: 30px;
       display: grid;
       place-items: center;
-      background: linear-gradient(145deg, var(--crimson-mid), var(--crimson-deep));
-      border: 1px solid var(--gold-bright);
-      transform: rotate(45deg);
+      border-radius: 6px;
+      background: radial-gradient(circle, rgba(99, 102, 241, 0.22), rgba(8, 11, 20, 0.4));
       flex-shrink: 0;
-      box-shadow: 0 0 12px rgba(239, 68, 68, 0.45);
     }
 
-    .hud-crest span {
-      transform: rotate(-45deg);
-      font-size: 11px;
-      font-weight: 800;
-      color: var(--gold-bright);
-      line-height: 1;
+    .hud-emblem-img {
+      width: 28px;
+      height: 28px;
+      object-fit: contain;
+      mix-blend-mode: screen;
+      display: block;
     }
 
-    .hud-text {
-      font-family: "Inter", "Segoe UI", system-ui, sans-serif;
-      font-size: 14px;
-      font-weight: 700;
-      color: var(--text-primary);
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
-      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
-    }
-
-    .hud-text .gold {
-      color: var(--gold-bright);
-    }
-
-    .hud-text .crimson {
-      color: #fca5a5;
-    }
-
-    .hud-status {
+    .hud-rec-group {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding-left: 10px;
-      border-left: 1px solid rgba(200, 155, 60, 0.35);
+      padding-right: 10px;
+      border-right: 1px solid rgba(148, 163, 255, 0.2);
     }
 
     .status-dot {
       width: 8px;
       height: 8px;
       border-radius: 999px;
-      background: #52525b;
+      background: #475569;
       transition: background-color 0.25s ease, box-shadow 0.25s ease;
     }
 
     .status-dot.connected {
-      background: #22c55e;
-      box-shadow: 0 0 8px rgba(34, 197, 94, 0.7);
+      background: var(--emerald);
+      box-shadow: 0 0 10px rgba(34, 197, 94, 0.8);
     }
 
     .status-dot.recording {
-      background: #ef4444;
-      box-shadow: 0 0 10px rgba(239, 68, 68, 0.9);
-      animation: recPulse 1.4s ease-in-out infinite;
+      background: var(--crimson);
+      box-shadow: 0 0 12px rgba(244, 63, 94, 0.95);
+      animation: recPulse 1.35s ease-in-out infinite;
     }
 
     @keyframes recPulse {
       0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.45; transform: scale(0.85); }
+      50% { opacity: 0.42; transform: scale(0.82); }
     }
 
-    /* 2. "IV — FOUR!" Animated Crimson/Gold Alert Crest */
+    .rec-label {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      color: var(--text-muted);
+      transition: color 0.25s ease;
+    }
+
+    .rec-label.recording {
+      color: #fda4af;
+    }
+
+    .hud-text {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-primary);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .hud-champ {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 9px;
+      border-radius: 4px;
+      background: linear-gradient(90deg, rgba(99, 102, 241, 0.26), rgba(34, 211, 238, 0.2));
+      border: 1px solid rgba(34, 211, 238, 0.48);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: #e0f2fe;
+      text-shadow: 0 0 10px rgba(34, 211, 238, 0.45);
+    }
+
+    .hud-sep {
+      width: 1px;
+      height: 14px;
+      background: rgba(148, 163, 255, 0.22);
+    }
+
+    .hud-metric {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 5px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hud-metric-label {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      color: var(--text-muted);
+      text-transform: uppercase;
+    }
+
+    .hud-metric-val {
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--text-primary);
+    }
+
+    .hud-metric-val.cyan {
+      color: #67e8f9;
+    }
+
+    .hud-metric-val.rose {
+      color: #fda4af;
+    }
+
+    /* 2. Top-Center Kinetic Milestone Alert Banner */
     .alert-wrapper {
       position: absolute;
-      top: 86px;
+      top: 72px;
       left: 50%;
-      transform: translateX(-50%) translateY(-14px) scale(0.92);
+      transform: translateX(-50%) translateY(-22px) scale(0.88);
       opacity: 0;
       pointer-events: none;
-      transition: opacity 0.32s cubic-bezier(0.22, 1, 0.36, 1),
-                  transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+      filter: drop-shadow(0 18px 42px rgba(0, 0, 0, 0.78));
+      transition:
+        opacity 0.34s cubic-bezier(0.16, 1, 0.3, 1),
+        transform 0.46s cubic-bezier(0.16, 1, 0.3, 1);
       will-change: transform, opacity;
     }
 
@@ -156,16 +268,44 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
       position: relative;
       display: flex;
       align-items: center;
-      gap: 16px;
-      padding: 14px 28px;
-      border-radius: 12px;
-      background: linear-gradient(135deg, rgba(48, 8, 14, 0.95), rgba(14, 11, 18, 0.95));
-      border: 1.5px solid var(--gold-bright);
-      box-shadow:
-        0 0 36px rgba(220, 38, 38, 0.48),
-        0 14px 32px rgba(0, 0, 0, 0.7),
-        inset 0 0 24px rgba(200, 155, 60, 0.16);
+      gap: 18px;
+      min-width: 340px;
+      padding: 14px 32px 14px 20px;
+      background: linear-gradient(
+        135deg,
+        rgba(14, 18, 36, 0.94),
+        rgba(28, 11, 28, 0.9) 55%,
+        rgba(9, 13, 24, 0.95)
+      );
+      backdrop-filter: blur(16px) saturate(150%);
+      -webkit-backdrop-filter: blur(16px) saturate(150%);
+      clip-path: polygon(
+        16px 0%,
+        calc(100% - 16px) 0%,
+        100% 50%,
+        calc(100% - 16px) 100%,
+        16px 100%,
+        0% 50%
+      );
       overflow: hidden;
+    }
+
+    .alert-card::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      padding: 1.5px;
+      background: linear-gradient(
+        90deg,
+        rgba(34, 211, 238, 0.85),
+        rgba(99, 102, 241, 0.9) 45%,
+        rgba(244, 63, 94, 0.9) 75%,
+        rgba(34, 211, 238, 0.85)
+      );
+      -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask-composite: exclude;
+      pointer-events: none;
     }
 
     .alert-card::after {
@@ -173,89 +313,113 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
       position: absolute;
       inset: 0;
       background: linear-gradient(
-        110deg,
-        transparent 25%,
-        rgba(245, 216, 130, 0.24) 48%,
-        transparent 70%
+        112deg,
+        transparent 22%,
+        rgba(255, 255, 255, 0.22) 48%,
+        rgba(34, 211, 238, 0.18) 54%,
+        transparent 74%
       );
-      transform: translateX(-120%);
+      transform: translateX(-130%);
+      pointer-events: none;
     }
 
     .alert-wrapper.active .alert-card::after {
-      animation: goldSweep 1.1s ease-out 0.15s forwards;
+      animation: kineticSweep 1.05s cubic-bezier(0.22, 1, 0.36, 1) 0.08s forwards;
     }
 
-    @keyframes goldSweep {
-      to { transform: translateX(130%); }
+    @keyframes kineticSweep {
+      to { transform: translateX(135%); }
     }
 
-    .alert-diamond {
-      width: 44px;
-      height: 44px;
+    .alert-crest-wrap {
+      width: 62px;
+      height: 62px;
       display: grid;
       place-items: center;
-      background: radial-gradient(circle, var(--crimson-bright), var(--crimson-deep));
-      border: 2px solid var(--gold-bright);
-      transform: rotate(45deg);
-      box-shadow: 0 0 20px rgba(239, 68, 68, 0.7);
       flex-shrink: 0;
+      position: relative;
     }
 
-    .alert-diamond span {
-      transform: rotate(-45deg);
-      font-size: 18px;
-      font-weight: 900;
-      color: var(--gold-bright);
-      letter-spacing: 0.04em;
+    .alert-crest-img {
+      width: 62px;
+      height: 62px;
+      object-fit: contain;
+      mix-blend-mode: screen;
+      display: block;
+      filter: drop-shadow(0 0 14px rgba(99, 102, 241, 0.65));
+      transform: scale(0.92);
+      transition: transform 0.55s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .alert-wrapper.active .alert-crest-img {
+      transform: scale(1.04);
     }
 
     .alert-body {
       display: flex;
       flex-direction: column;
-      gap: 2px;
+      gap: 4px;
     }
 
     .alert-title {
-      font-size: 22px;
+      font-size: 24px;
       font-weight: 900;
-      letter-spacing: 0.12em;
+      letter-spacing: 0.14em;
       text-transform: uppercase;
-      color: var(--gold-bright);
-      text-shadow: 0 2px 10px rgba(220, 38, 38, 0.75);
+      line-height: 1.05;
+      background: linear-gradient(90deg, #ffffff 15%, #a5f3fc 65%, #fda4af 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      filter: drop-shadow(0 2px 12px rgba(99, 102, 241, 0.55));
     }
 
     .alert-sublabel {
-      font-family: "Inter", "Segoe UI", system-ui, sans-serif;
-      font-size: 12px;
-      font-weight: 600;
-      letter-spacing: 0.08em;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
       text-transform: uppercase;
-      color: #fca5a5;
+      color: #cbd5e1;
     }
 
-    /* 3. Bottom-right Auto-Toggling Minimap Cover */
+    .alert-sublabel::before {
+      content: "";
+      width: 14px;
+      height: 2px;
+      border-radius: 2px;
+      background: linear-gradient(90deg, var(--cyan), var(--crimson));
+    }
+
+    /* 3. Bottom-Right Tactical Holographic Minimap Shield (278x278) */
     .minimap-cover {
       position: absolute;
       right: 20px;
       bottom: 20px;
       width: 278px;
       height: 278px;
-      border-radius: 12px;
-      background:
-        radial-gradient(circle at 50% 42%, rgba(153, 27, 27, 0.42), rgba(10, 9, 15, 0.98) 72%),
-        var(--obsidian-solid);
-      border: 1.5px solid var(--gold-mid);
+      border-radius: 14px;
+      overflow: hidden;
+      background: var(--obsidian-deep);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(34, 211, 238, 0.36);
       box-shadow:
-        0 14px 36px rgba(0, 0, 0, 0.75),
-        inset 0 0 28px rgba(200, 155, 60, 0.14);
+        0 18px 42px rgba(0, 0, 0, 0.8),
+        0 0 28px rgba(99, 102, 241, 0.24),
+        inset 0 1px 0 rgba(255, 255, 255, 0.12);
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: center;
-      gap: 12px;
+      justify-content: flex-end;
+      padding: 14px;
       opacity: 0;
-      transform: scale(0.95) translateY(8px);
-      transition: opacity 0.35s ease, transform 0.35s ease;
+      transform: scale(0.94) translateY(10px);
+      transition:
+        opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+        transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
       will-change: transform, opacity;
     }
 
@@ -264,60 +428,90 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
       transform: scale(1) translateY(0);
     }
 
-    .minimap-emblem {
-      width: 58px;
-      height: 58px;
-      display: grid;
-      place-items: center;
-      border: 2px solid var(--gold-bright);
-      background: linear-gradient(145deg, var(--crimson-mid), var(--crimson-deep));
-      transform: rotate(45deg);
-      box-shadow: 0 0 24px rgba(220, 38, 38, 0.45);
-      margin-bottom: 6px;
+    .minimap-bg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0.94;
+      pointer-events: none;
     }
 
-    .minimap-emblem span {
-      transform: rotate(-45deg);
-      font-size: 24px;
-      font-weight: 900;
-      color: var(--gold-bright);
+    .minimap-radar-sweep {
+      position: absolute;
+      inset: 28px;
+      border-radius: 50%;
+      background: conic-gradient(
+        from 0deg,
+        rgba(34, 211, 238, 0.24) 0deg,
+        rgba(99, 102, 241, 0.08) 42deg,
+        transparent 75deg,
+        transparent 360deg
+      );
+      mask-image: radial-gradient(circle, transparent 14%, #000 16%, #000 72%, transparent 74%);
+      -webkit-mask-image: radial-gradient(circle, transparent 14%, #000 16%, #000 72%, transparent 74%);
+      animation: radarSpin 4.8s linear infinite;
+      pointer-events: none;
+    }
+
+    @keyframes radarSpin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    .minimap-badge {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      padding: 6px 14px;
+      border-radius: 8px;
+      background: rgba(6, 9, 18, 0.86);
+      border: 1px solid rgba(99, 102, 241, 0.45);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.65);
     }
 
     .minimap-handle {
-      font-family: "Inter", "Segoe UI", system-ui, sans-serif;
-      font-size: 14px;
+      font-size: 13px;
       font-weight: 800;
-      letter-spacing: 0.04em;
-      color: var(--gold-bright);
+      letter-spacing: 0.06em;
+      color: #e0f2fe;
     }
 
     .minimap-tagline {
-      font-family: "Inter", "Segoe UI", system-ui, sans-serif;
-      font-size: 11px;
-      font-weight: 600;
-      letter-spacing: 0.12em;
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.16em;
       text-transform: uppercase;
-      color: var(--text-muted);
+      color: var(--cyan);
     }
 
-    /* 4. Queue / Lobby Auto-Shorts Reel (9:16 Corner Player) */
+    /* 4. Queue / Lobby 9:16 Vertical Highlights Reel Dock */
     .queue-reel {
       position: absolute;
-      right: 28px;
-      bottom: 28px;
-      width: 240px;
+      right: 24px;
+      bottom: 24px;
+      width: 236px;
       display: flex;
       flex-direction: column;
       border-radius: 14px;
       overflow: hidden;
-      background: rgba(10, 9, 14, 0.94);
-      border: 1.5px solid var(--gold-mid);
+      background: rgba(8, 11, 20, 0.9);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(34, 211, 238, 0.34);
       box-shadow:
-        0 20px 44px rgba(0, 0, 0, 0.78),
-        0 0 24px rgba(153, 27, 27, 0.35);
+        0 22px 46px rgba(0, 0, 0, 0.8),
+        0 0 26px rgba(99, 102, 241, 0.24),
+        inset 0 1px 0 rgba(255, 255, 255, 0.1);
       opacity: 0;
       transform: translateY(16px) scale(0.96);
-      transition: opacity 0.45s ease, transform 0.45s ease;
+      transition:
+        opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+        transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
       will-change: transform, opacity;
     }
 
@@ -330,30 +524,30 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 8px 12px;
-      background: linear-gradient(90deg, rgba(127, 29, 29, 0.9), rgba(20, 16, 26, 0.95));
-      border-bottom: 1px solid rgba(200, 155, 60, 0.45);
-      font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+      padding: 9px 12px;
+      background: linear-gradient(90deg, rgba(99, 102, 241, 0.24), rgba(10, 14, 26, 0.96));
+      border-bottom: 1px solid rgba(148, 163, 255, 0.22);
       font-size: 10px;
       font-weight: 800;
-      letter-spacing: 0.1em;
+      letter-spacing: 0.12em;
       text-transform: uppercase;
-      color: var(--gold-bright);
+      color: #e0f2fe;
     }
 
     .reel-dot {
       width: 6px;
       height: 6px;
       border-radius: 999px;
-      background: var(--crimson-bright);
-      box-shadow: 0 0 8px var(--crimson-bright);
+      background: var(--cyan);
+      box-shadow: 0 0 10px var(--cyan);
+      animation: recPulse 1.6s ease-in-out infinite;
     }
 
     .reel-frame {
       position: relative;
       width: 100%;
       aspect-ratio: 9 / 16;
-      background: #050508;
+      background: #04060c;
       overflow: hidden;
     }
 
@@ -365,54 +559,76 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
     }
 
     .reel-footer {
-      padding: 6px 10px;
-      font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+      padding: 7px 12px;
       font-size: 11px;
-      font-weight: 600;
-      color: var(--text-muted);
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-secondary);
       display: flex;
       justify-content: space-between;
       align-items: center;
-      background: rgba(12, 10, 16, 0.96);
+      background: rgba(7, 10, 18, 0.96);
+      border-top: 1px solid rgba(148, 163, 255, 0.14);
+    }
+
+    .reel-counter {
+      color: var(--cyan);
+      font-weight: 800;
     }
   </style>
 </head>
 <body>
   <div class="stage">
-    <!-- 1. Top-left Session & Snipe HUD -->
-    <div class="hud-pill" id="hud-pill">
-      <div class="hud-crest"><span>IV</span></div>
-      <div class="hud-text" id="hud-text">
-        <span class="gold">JHIN OTP</span> • 0W-0L • KDA 0/0/0 • <span class="crimson">SNIPES: 0 🎯</span>
-      </div>
-      <div class="hud-status">
-        <span class="status-dot" id="dot-riot" title="Riot Live Client"></span>
-        <span class="status-dot" id="dot-obs" title="OBS Recording"></span>
-      </div>
-    </div>
-
-    <!-- 2. "IV — FOUR!" Alert Crest -->
-    <div class="alert-wrapper" id="alert-wrapper" aria-live="polite">
-      <div class="alert-card">
-        <div class="alert-diamond"><span>IV</span></div>
-        <div class="alert-body">
-          <div class="alert-title" id="alert-title">IV — FOUR!</div>
-          <div class="alert-sublabel" id="alert-sublabel">CURTAIN CALL SNIPE</div>
+    <!-- 1. Top-Left Live Telemetry Pill -->
+    <div class="hud-shell">
+      <div class="hud-pill" id="hud-pill">
+        <div class="hud-emblem-wrap">
+          <img class="hud-emblem-img" src="/overlay-assets/hud-emblem.png" alt="HUD Emblem" />
+        </div>
+        <div class="hud-rec-group">
+          <span class="status-dot" id="dot-riot" title="Riot Live Client"></span>
+          <span class="status-dot" id="dot-obs" title="OBS Recording"></span>
+          <span class="rec-label" id="rec-label">OBS</span>
+        </div>
+        <div class="hud-text" id="hud-text">
+          <span class="hud-champ">LIVE</span>
+          <span class="hud-sep"></span>
+          <span class="hud-metric"><span class="hud-metric-label">KDA</span><span class="hud-metric-val">0 / 0 / 0</span></span>
+          <span class="hud-sep"></span>
+          <span class="hud-metric"><span class="hud-metric-label">W-L</span><span class="hud-metric-val cyan">0W - 0L</span></span>
+          <span class="hud-sep"></span>
+          <span class="hud-metric"><span class="hud-metric-label">CLIPS</span><span class="hud-metric-val rose">0</span></span>
         </div>
       </div>
     </div>
 
-    <!-- 3. Bottom-right Auto-Toggling Minimap Cover -->
-    <div class="minimap-cover" id="minimap-cover">
-      <div class="minimap-emblem"><span>IV</span></div>
-      <div class="minimap-handle">@jnrgames1 • Daily Jhin Shorts</div>
-      <div class="minimap-tagline">Map Protected • Curtain Call</div>
+    <!-- 2. Top-Center Kinetic Milestone Alert Banner -->
+    <div class="alert-wrapper" id="alert-wrapper" aria-live="polite">
+      <div class="alert-card">
+        <div class="alert-crest-wrap">
+          <img class="alert-crest-img" src="/overlay-assets/alert-crest.png" alt="Milestone Crest" />
+        </div>
+        <div class="alert-body">
+          <div class="alert-title" id="alert-title">IV — FOUR!</div>
+          <div class="alert-sublabel" id="alert-sublabel">CLUTCH SURVIVAL</div>
+        </div>
+      </div>
     </div>
 
-    <!-- 4. Queue / Lobby Auto-Shorts Reel -->
+    <!-- 3. Bottom-Right Tactical Holographic Minimap Shield -->
+    <div class="minimap-cover" id="minimap-cover">
+      <img class="minimap-bg" src="/overlay-assets/minimap-shield.png" alt="Minimap Tactical Shield" />
+      <div class="minimap-radar-sweep"></div>
+      <div class="minimap-badge">
+        <div class="minimap-handle">@jnrgames1</div>
+        <div class="minimap-tagline">Map Shield Active</div>
+      </div>
+    </div>
+
+    <!-- 4. Queue / Lobby 9:16 Vertical Highlights Reel Dock -->
     <div class="queue-reel" id="queue-reel">
       <div class="reel-header">
-        <span>IN QUEUE — JHIN HIGHLIGHTS</span>
+        <span>QUEUE HIGHLIGHTS REEL</span>
         <span class="reel-dot"></span>
       </div>
       <div class="reel-frame">
@@ -420,7 +636,7 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
       </div>
       <div class="reel-footer">
         <span>@jnrgames1</span>
-        <span id="reel-counter">1 / 1</span>
+        <span class="reel-counter" id="reel-counter">1 / 1</span>
       </div>
     </div>
   </div>
@@ -430,6 +646,7 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
       const hudTextEl = document.getElementById("hud-text");
       const dotRiot = document.getElementById("dot-riot");
       const dotObs = document.getElementById("dot-obs");
+      const recLabel = document.getElementById("rec-label");
       const alertWrapper = document.getElementById("alert-wrapper");
       const alertTitle = document.getElementById("alert-title");
       const alertSublabel = document.getElementById("alert-sublabel");
@@ -489,7 +706,7 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
 
       function triggerAlert(alert) {
         alertTitle.textContent = alert.label || "IV — FOUR!";
-        alertSublabel.textContent = alert.sublabel || "CURTAIN CALL";
+        alertSublabel.textContent = alert.sublabel || "CLUTCH SURVIVAL";
 
         alertWrapper.classList.remove("active");
         void alertWrapper.offsetWidth;
@@ -503,22 +720,30 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
 
       function applyState(state) {
         if (!state) return;
-        const champ = escapeHtml((state.active_champion || "Jhin").toUpperCase());
+        const rawChamp = typeof state.active_champion === "string" ? state.active_champion.trim() : "";
+        const champ = escapeHtml((rawChamp || "LIVE").toUpperCase());
         const wins = Number(state.session_wins || 0);
         const losses = Number(state.session_losses || 0);
         const k = Number(state.current_kills || 0);
         const d = Number(state.current_deaths || 0);
         const a = Number(state.current_assists || 0);
-        const snipes = Number(state.curtain_call_snipes_today || 0);
+        const clips = Number(state.curtain_call_snipes_today || 0);
 
         hudTextEl.innerHTML =
-          '<span class="gold">' + champ + ' OTP</span> • ' +
-          wins + 'W-' + losses + 'L • KDA ' + k + '/' + d + '/' + a +
-          ' • <span class="crimson">SNIPES: ' + snipes + ' 🎯</span>';
+          '<span class="hud-champ">' + champ + '</span>' +
+          '<span class="hud-sep"></span>' +
+          '<span class="hud-metric"><span class="hud-metric-label">KDA</span><span class="hud-metric-val">' + k + ' / ' + d + ' / ' + a + '</span></span>' +
+          '<span class="hud-sep"></span>' +
+          '<span class="hud-metric"><span class="hud-metric-label">W-L</span><span class="hud-metric-val cyan">' + wins + 'W - ' + losses + 'L</span></span>' +
+          '<span class="hud-sep"></span>' +
+          '<span class="hud-metric"><span class="hud-metric-label">CLIPS</span><span class="hud-metric-val rose">' + clips + '</span></span>';
 
         dotRiot.classList.toggle("connected", Boolean(state.riot_connected));
-        dotObs.classList.toggle("recording", Boolean(state.obs_recording));
-        dotObs.classList.toggle("connected", Boolean(state.obs_connected) && !state.obs_recording);
+        const recording = Boolean(state.obs_recording);
+        dotObs.classList.toggle("recording", recording);
+        dotObs.classList.toggle("connected", Boolean(state.obs_connected) && !recording);
+        recLabel.classList.toggle("recording", recording);
+        recLabel.textContent = recording ? "REC" : "OBS";
 
         const showMinimap = Boolean(state.in_active_match) && Boolean(state.show_minimap_cover);
         minimapCover.classList.toggle("visible", showMinimap);
