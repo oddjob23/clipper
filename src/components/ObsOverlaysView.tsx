@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowRightLeft,
+  ChevronDown,
   Eye,
   EyeOff,
   Flame,
@@ -410,104 +411,40 @@ export function ObsOverlaysView({
               </span>
             </div>
 
-            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div className="sm:col-span-2">
-                <label
-                  htmlFor="obs-host-input"
-                  className="block text-[12px] font-medium text-ink-muted"
-                >
-                  OBS Host
-                </label>
-                <input
-                  id="obs-host-input"
-                  type="text"
-                  value={obsHost}
-                  onChange={(e) => setObsHost(e.target.value)}
-                  className="text-input mt-1.5 font-mono text-[12px]"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="obs-port-input"
-                  className="block text-[12px] font-medium text-ink-muted"
-                >
-                  Port
-                </label>
-                <input
-                  id="obs-port-input"
-                  type="number"
-                  value={obsPort}
-                  onChange={(e) => setObsPort(Number(e.target.value))}
-                  className="text-input tabular-nums mt-1.5 font-mono text-[12px]"
-                />
-              </div>
-            </div>
-
-            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label
-                  htmlFor="obs-password-input"
-                  className="block text-[12px] font-medium text-ink-muted"
-                >
-                  WebSocket Password
-                </label>
-                <input
-                  id="obs-password-input"
-                  type="password"
-                  value={obsPassword}
-                  onChange={(e) => setObsPassword(e.target.value)}
-                  placeholder="Optional"
-                  className="text-input mt-1.5"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="obs-scene-input"
-                  className="block text-[12px] font-medium text-ink-muted"
-                >
-                  Target Scene (optional)
-                </label>
-                <input
-                  id="obs-scene-input"
-                  type="text"
-                  value={targetScene}
-                  onChange={(e) => setTargetScene(e.target.value)}
-                  placeholder="Active scene"
-                  className="text-input mt-1.5"
-                />
-              </div>
-            </div>
-
-            <div className="linear-card-elevated mt-4 space-y-3 p-3.5">
-              <label className="flex min-h-10 cursor-pointer items-center justify-between gap-3 text-[12px] font-medium text-ink">
-                <span>Use OBS Source Record filter (clean gameplay feed)</span>
-                <input
-                  type="checkbox"
-                  checked={useSourceRecord}
-                  onChange={(e) => setUseSourceRecord(e.target.checked)}
-                  className="h-4 w-4 accent-primary"
-                />
-              </label>
-
-              {useSourceRecord && (
-                <div>
+            <div className="mt-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="sm:col-span-2">
                   <label
-                    htmlFor="source-record-filter-input"
-                    className="block text-[11px] text-ink-subtle"
+                    htmlFor="obs-host-input"
+                    className="block text-[12px] font-medium text-ink-muted"
                   >
-                    Filter Name in OBS
+                    OBS Host
                   </label>
                   <input
-                    id="source-record-filter-input"
+                    id="obs-host-input"
                     type="text"
-                    value={sourceRecordFilterName}
-                    onChange={(e) => setSourceRecordFilterName(e.target.value)}
-                    className="text-input mt-1.5"
+                    value={obsHost}
+                    onChange={(e) => setObsHost(e.target.value)}
+                    className="text-input mt-1.5 font-mono text-[12px]"
                   />
                 </div>
-              )}
+
+                <div>
+                  <label
+                    htmlFor="obs-port-input"
+                    className="block text-[12px] font-medium text-ink-muted"
+                  >
+                    Port
+                  </label>
+                  <input
+                    id="obs-port-input"
+                    type="number"
+                    value={obsPort}
+                    onChange={(e) => setObsPort(Number(e.target.value))}
+                    className="text-input tabular-nums mt-1.5 font-mono text-[12px]"
+                  />
+                </div>
+              </div>
             </div>
 
             {obsStatus && (
@@ -526,15 +463,15 @@ export function ObsOverlaysView({
                 type="button"
                 onClick={handleConnectObs}
                 disabled={isConnecting}
-                className="button-secondary flex-1"
+                className="button-secondary flex-1 shrink-0 whitespace-nowrap"
               >
                 {isConnecting ? (
                   <Loader2
-                    className="h-3.5 w-3.5 animate-spin"
+                    className="h-3.5 w-3.5 shrink-0 animate-spin"
                     aria-hidden="true"
                   />
                 ) : (
-                  <Radio className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Radio className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 )}
                 <span>Connect OBS</span>
               </button>
@@ -543,17 +480,17 @@ export function ObsOverlaysView({
                 type="button"
                 onClick={handleInjectOverlay}
                 disabled={isInjecting}
-                className="button-primary flex-1"
+                className="button-primary flex-1 shrink-0 whitespace-nowrap"
               >
                 {isInjecting ? (
                   <Loader2
-                    className="h-3.5 w-3.5 animate-spin"
+                    className="h-3.5 w-3.5 shrink-0 animate-spin"
                     aria-hidden="true"
                   />
                 ) : (
-                  <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Layers className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 )}
-                <span>Inject Browser Source</span>
+                <span>Inject Overlay</span>
               </button>
             </div>
           </div>
@@ -563,39 +500,39 @@ export function ObsOverlaysView({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 text-[14px] font-semibold tracking-[-0.01em] text-ink">
                 <ArrowRightLeft
-                  className="h-4 w-4 text-ink-subtle"
+                  className="h-4 w-4 shrink-0 text-ink-subtle"
                   aria-hidden="true"
                 />
-                <span>OBS Scene Cuts &amp; Last-Skin Stinger</span>
+                <span>Scene Cuts &amp; Skin Stinger</span>
               </h2>
 
               <button
                 type="button"
                 onClick={handleRefreshScenes}
                 disabled={isLoadingScenes}
-                className="button-secondary min-h-8 px-2.5 py-1 text-[11px]"
+                className="button-secondary min-h-8 shrink-0 whitespace-nowrap px-2.5 py-1 text-[11px]"
               >
                 {isLoadingScenes ? (
                   <Loader2
-                    className="h-3 w-3 animate-spin"
+                    className="h-3 w-3 shrink-0 animate-spin"
                     aria-hidden="true"
                   />
                 ) : (
-                  <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                  <RefreshCw className="h-3 w-3 shrink-0" aria-hidden="true" />
                 )}
                 <span>Refresh Scenes</span>
               </button>
             </div>
 
             <label className="linear-card-elevated flex min-h-10 cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5 text-[12px] font-medium text-ink">
-              <span>Auto-Switch OBS Scenes (Game &lt;-&gt; Client)</span>
+              <span>Auto-Switch Scenes (Game &lt;-&gt; Lobby)</span>
               <input
                 type="checkbox"
                 checked={autoSwitchScenes}
                 onChange={(e) =>
                   void handleToggleAutoSwitchScenes(e.target.checked)
                 }
-                className="h-4 w-4 accent-primary"
+                className="h-4 w-4 shrink-0 accent-primary"
               />
             </label>
 
@@ -629,7 +566,7 @@ export function ObsOverlaysView({
                   htmlFor="obs-lobby-scene-input"
                   className="block text-[12px] font-medium text-ink-muted"
                 >
-                  Client / Lobby Scene
+                  Lobby Scene
                 </label>
                 <input
                   id="obs-lobby-scene-input"
@@ -647,19 +584,19 @@ export function ObsOverlaysView({
               type="button"
               onClick={handleSaveSceneMapping}
               disabled={isSavingScenes}
-              className="button-secondary w-full"
+              className="button-secondary w-full shrink-0 whitespace-nowrap"
             >
               {isSavingScenes ? (
                 <>
                   <Loader2
-                    className="h-3.5 w-3.5 animate-spin"
+                    className="h-3.5 w-3.5 shrink-0 animate-spin"
                     aria-hidden="true"
                   />
-                  <span>Saving Scene Mapping…</span>
+                  <span>Saving…</span>
                 </>
               ) : (
                 <>
-                  <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Save className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>Save Scene Mapping</span>
                 </>
               )}
@@ -670,79 +607,145 @@ export function ObsOverlaysView({
                 type="button"
                 disabled={isCuttingScene}
                 onClick={() => void handleTriggerSceneCut("to_game")}
-                className="button-primary px-3 text-[12px]"
+                className="button-primary shrink-0 whitespace-nowrap px-3 text-[12px]"
               >
-                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Cut to Game (Skin Stinger)</span>
+                <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Cut to Game</span>
               </button>
 
               <button
                 type="button"
                 disabled={isCuttingScene}
                 onClick={() => void handleTriggerSceneCut("to_lobby")}
-                className="button-secondary px-3 text-[12px]"
+                className="button-secondary shrink-0 whitespace-nowrap px-3 text-[12px]"
               >
                 <History
-                  className="h-3.5 w-3.5 text-ink-subtle"
+                  className="h-3.5 w-3.5 shrink-0 text-ink-subtle"
                   aria-hidden="true"
                 />
-                <span>Cut to Lobby (Last-Skin Stinger)</span>
+                <span>Cut to Lobby (Last Skin)</span>
               </button>
             </div>
           </div>
 
-          {/* Flight Recorder .jsonl Replay */}
-          <form onSubmit={handleReplayFlight} className="linear-card p-4 sm:p-5">
-            <h2 className="flex items-center gap-2 text-[14px] font-semibold tracking-[-0.01em] text-ink">
-              <History
-                className="h-4 w-4 text-ink-subtle"
+          {/* Collapsible Advanced OBS Options & Flight Replay */}
+          <details className="linear-card group p-4 sm:p-5">
+            <summary className="flex cursor-pointer list-none items-center justify-between text-[13px] font-semibold text-ink-muted hover:text-ink">
+              <span>Advanced OBS &amp; Telemetry Replay</span>
+              <ChevronDown
+                className="h-4 w-4 text-ink-subtle transition-transform group-open:rotate-180"
                 aria-hidden="true"
               />
-              <span>Flight Recorder Replay</span>
-            </h2>
-            <p className="mt-1 text-[12px] text-ink-subtle">
-              Replay a captured match telemetry log (.jsonl) locally to verify
-              triggers and re-extract highlights.
-            </p>
+            </summary>
 
-            <div className="mt-3">
-              <label
-                htmlFor="flight-jsonl-input"
-                className="block text-[12px] font-medium text-ink-muted"
-              >
-                Telemetry Log Path (.jsonl)
-              </label>
-              <input
-                id="flight-jsonl-input"
-                type="text"
-                value={flightPath}
-                onChange={(e) => setFlightPath(e.target.value)}
-                placeholder="/Users/milos-dev/Movies/Clipper/flights/match.jsonl"
-                className="text-input mt-1.5 font-mono text-[12px]"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={isReplaying}
-              className="button-secondary mt-3 w-full"
-            >
-              {isReplaying ? (
-                <>
-                  <Loader2
-                    className="h-3.5 w-3.5 animate-spin"
-                    aria-hidden="true"
+            <div className="mt-4 space-y-4 border-t border-hairline pt-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="obs-password-input"
+                    className="block text-[12px] font-medium text-ink-muted"
+                  >
+                    WebSocket Password
+                  </label>
+                  <input
+                    id="obs-password-input"
+                    type="password"
+                    value={obsPassword}
+                    onChange={(e) => setObsPassword(e.target.value)}
+                    placeholder="Optional"
+                    className="text-input mt-1.5"
                   />
-                  <span>Replaying Telemetry…</span>
-                </>
-              ) : (
-                <>
-                  <History className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Replay Flight Recording</span>
-                </>
-              )}
-            </button>
-          </form>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="obs-scene-input"
+                    className="block text-[12px] font-medium text-ink-muted"
+                  >
+                    Target Scene (optional)
+                  </label>
+                  <input
+                    id="obs-scene-input"
+                    type="text"
+                    value={targetScene}
+                    onChange={(e) => setTargetScene(e.target.value)}
+                    placeholder="Active scene"
+                    className="text-input mt-1.5"
+                  />
+                </div>
+              </div>
+
+              <div className="linear-card-elevated space-y-3 p-3.5">
+                <label className="flex cursor-pointer items-center justify-between gap-3 text-[12px] font-medium text-ink">
+                  <span>Use OBS Source Record filter (clean gameplay feed)</span>
+                  <input
+                    type="checkbox"
+                    checked={useSourceRecord}
+                    onChange={(e) => setUseSourceRecord(e.target.checked)}
+                    className="h-4 w-4 shrink-0 accent-primary"
+                  />
+                </label>
+
+                {useSourceRecord && (
+                  <div>
+                    <label
+                      htmlFor="source-record-filter-input"
+                      className="block text-[11px] text-ink-subtle"
+                    >
+                      Filter Name in OBS
+                    </label>
+                    <input
+                      id="source-record-filter-input"
+                      type="text"
+                      value={sourceRecordFilterName}
+                      onChange={(e) => setSourceRecordFilterName(e.target.value)}
+                      className="text-input mt-1.5"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <form onSubmit={handleReplayFlight} className="space-y-3 border-t border-hairline pt-3">
+                <div>
+                  <label
+                    htmlFor="flight-jsonl-input"
+                    className="block text-[12px] font-medium text-ink-muted"
+                  >
+                    Flight Recorder Log (.jsonl)
+                  </label>
+                  <input
+                    id="flight-jsonl-input"
+                    type="text"
+                    value={flightPath}
+                    onChange={(e) => setFlightPath(e.target.value)}
+                    placeholder="C:\Videos\ClipperJhinLibrary\flights\match.jsonl"
+                    className="text-input mt-1.5 font-mono text-[12px]"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isReplaying}
+                  className="button-secondary w-full shrink-0 whitespace-nowrap"
+                >
+                  {isReplaying ? (
+                    <>
+                      <Loader2
+                        className="h-3.5 w-3.5 shrink-0 animate-spin"
+                        aria-hidden="true"
+                      />
+                      <span>Replaying…</span>
+                    </>
+                  ) : (
+                    <>
+                      <History className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>Replay Flight Log</span>
+                    </>
+                  )}
+                </button>
+              </form>
+            </div>
+          </details>
         </div>
 
         {/* Right: 16:9 Live OBS Browser Source Preview & Trigger Pads */}

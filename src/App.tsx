@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AudioLibraryView } from "./components/AudioLibraryView";
 import { ClipVaultView } from "./components/ClipVaultView";
-import { MusicSettingsView } from "./components/MusicSettingsView";
 import { ObsOverlaysView } from "./components/ObsOverlaysView";
+import { SettingsView } from "./components/SettingsView";
 import {
   STUDIO_TABS,
   SidebarNav,
@@ -55,6 +56,10 @@ export function App() {
   const [chamberClipIds, setChamberClipIds] = useState<string[]>([]);
   const [editorSeedRequest, setEditorSeedRequest] = useState<{
     clip: ClipRecord;
+    nonce: number;
+  } | null>(null);
+  const [editorTrackSeed, setEditorTrackSeed] = useState<{
+    trackId: string;
     nonce: number;
   } | null>(null);
   const [isSimulating, setIsSimulating] = useState(false);
@@ -150,6 +155,8 @@ export function App() {
         void refreshMontages();
         void refreshClips();
         void refreshDashboard();
+      } else if (eventName === "tracks:updated") {
+        void refreshTracks();
       }
     }).then((fn) => {
       unlisten = fn;
@@ -159,7 +166,7 @@ export function App() {
       active = false;
       unlisten?.();
     };
-  }, [refreshDashboard, refreshClips, refreshMontages]);
+  }, [refreshDashboard, refreshClips, refreshMontages, refreshTracks]);
 
   const handleSimulateMatch = async () => {
     setIsSimulating(true);
@@ -247,6 +254,12 @@ export function App() {
     notify(`Loaded ${formatClipHeading(clip)} into Studio Editor.`);
   };
 
+  const handleUseAudioInEditor = (track: MusicTrack) => {
+    setEditorTrackSeed({ trackId: track.id, nonce: Date.now() });
+    setActiveTab("editor");
+    notify(`Loaded "${track.name}" on Editor A1 track.`);
+  };
+
   const chamberClips = chamberClipIds
     .map((id) => allClipsForChamber.find((c) => c.id === id))
     .filter((c): c is ClipRecord => Boolean(c));
@@ -305,12 +318,14 @@ export function App() {
         return `${dashboard.clips_count} clip${dashboard.clips_count === 1 ? "" : "s"} · ${activeTabDef.subtitle}`;
       case "editor":
         return activeTabDef.subtitle;
+      case "audio":
+        return `${musicTracks.length} track${musicTracks.length === 1 ? "" : "s"} · ${activeTabDef.subtitle}`;
       case "chamber":
         return `${chamberClips.length}/4 loaded · ${montages.length} rendered`;
       case "obs":
         return `${dashboard.overlay.obs_connected ? "OBS connected" : "OBS standby"} · ${dashboard.overlay_url}`;
       case "settings":
-        return `${musicTracks.length} track${musicTracks.length === 1 ? "" : "s"} · Part #${dashboard.settings.next_sniper_part_number}`;
+        return `Part #${dashboard.settings.next_sniper_part_number} · ${activeTabDef.subtitle}`;
     }
   };
 
@@ -320,6 +335,7 @@ export function App() {
         activeTab={activeTab}
         dashboard={dashboard}
         chamberCount={chamberClips.length}
+        musicTracksCount={musicTracks.length}
         isPreviewMock={!isTauriRuntime()}
         mobileOpen={mobileNavOpen}
         onSelectTab={setActiveTab}
@@ -347,6 +363,7 @@ export function App() {
               {activeTab === "clips" && (
                 <ClipVaultView
                   clips={clips}
+                  musicTracks={musicTracks}
                   filter={clipFilter}
                   chamberClipIds={chamberClipIds}
                   importPanelOpen={importPanelOpen}
@@ -357,6 +374,15 @@ export function App() {
                   }}
                   onAddToChamber={handleAddToChamber}
                   onOpenInEditor={handleOpenInEditor}
+                  onNotify={notify}
+                />
+              )}
+
+              {activeTab === "audio" && (
+                <AudioLibraryView
+                  musicTracks={musicTracks}
+                  onTracksUpdated={refreshTracks}
+                  onUseInEditor={handleUseAudioInEditor}
                   onNotify={notify}
                 />
               )}
@@ -394,10 +420,9 @@ export function App() {
               )}
 
               {activeTab === "settings" && (
-                <MusicSettingsView
+                <SettingsView
                   settings={dashboard.settings}
-                  musicTracks={musicTracks}
-                  onTracksUpdated={refreshTracks}
+                  ffmpegEncoder={dashboard.ffmpeg_encoder}
                   onSettingsUpdated={refreshDashboard}
                   onNotify={notify}
                 />
@@ -416,6 +441,7 @@ export function App() {
               availableClips={allClipsForChamber}
               musicTracks={musicTracks}
               seedClipRequest={editorSeedRequest}
+              seedTrackRequest={editorTrackSeed}
               defaultGameVolume={dashboard.settings.game_audio_volume}
               defaultMusicVolume={dashboard.settings.music_audio_volume}
               defaultWatermarkEnabled={dashboard.settings.watermark_enabled}

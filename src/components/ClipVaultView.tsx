@@ -11,6 +11,7 @@ import {
   Loader2,
   MessageSquare,
   Minus,
+  Music,
   Plus,
   Save,
   Scissors,
@@ -18,16 +19,13 @@ import {
   Share2,
   Sparkles,
   ThumbsUp,
-  Wand2,
 } from "lucide-react";
 import {
   EDIT_TEMPLATE_OPTIONS,
   applyClipTemplate,
   formatClipHeading,
-  formatEditTemplateLabel,
   importEditedShorts,
   importYoutubeShort,
-  retrimClip,
   runDemoRecoverEditedMontage,
   updateClipMetadata,
 } from "../lib/bridge";
@@ -36,12 +34,14 @@ import type {
   ClipFilter,
   ClipRecord,
   EditTemplate,
+  MusicTrack,
   PlayTag,
   RecoveredShortImportResult,
 } from "../types/contracts";
 
 interface ClipVaultViewProps {
   clips: ClipRecord[];
+  musicTracks: MusicTrack[];
   filter: ClipFilter;
   chamberClipIds: string[];
   importPanelOpen: boolean;
@@ -56,8 +56,8 @@ interface ClipVaultViewProps {
 const TAG_FILTERS: { value: PlayTag | null; label: string }[] = [
   { value: null, label: "All" },
   { value: "curtain_call", label: "Ult / Sniper" },
-  { value: "solo1v1", label: "1v1 Solo" },
-  { value: "clutch_low_hp", label: "Low-HP Clutch" },
+  { value: "solo1v1", label: "1v1" },
+  { value: "clutch_low_hp", label: "Clutch" },
   { value: "multikill", label: "Multikill" },
   { value: "recovered", label: "Recovered" },
 ];
@@ -72,12 +72,13 @@ const EDITABLE_METADATA_TAGS: { value: PlayTag; label: string }[] = [
 
 function displayTagLabel(tag: PlayTag): string {
   if (tag === "curtain_call") return "Ult / Sniper";
-  if (tag === "clutch_low_hp") return "Low-HP Clutch";
+  if (tag === "clutch_low_hp") return "Clutch";
   return formatTagLabel(tag);
 }
 
 export function ClipVaultView({
   clips,
+  musicTracks,
   filter,
   chamberClipIds,
   importPanelOpen,
@@ -97,10 +98,13 @@ export function ClipVaultView({
   const [showYtSafeZone, setShowYtSafeZone] = useState(true);
   const [trimStart, setTrimStart] = useState(0);
   const [trimEnd, setTrimEnd] = useState(10);
-  const [isRetrimming, setIsRetrimming] = useState(false);
   const [selectedTemplate, setSelectedTemplate] =
     useState<EditTemplate>("jnr_signature");
-  const [isApplyingTemplate, setIsApplyingTemplate] = useState(false);
+  const [selectedMusicTrackId, setSelectedMusicTrackId] = useState<string>(
+    musicTracks[0]?.id ?? ""
+  );
+  const [isRenderingShort, setIsRenderingShort] = useState(false);
+
   const [metaEnemyChampion, setMetaEnemyChampion] = useState("");
   const [metaTags, setMetaTags] = useState<PlayTag[]>([]);
   const [metaTitle, setMetaTitle] = useState("");
@@ -142,6 +146,17 @@ export function ClipVaultView({
     }
   }, [selectedClip]);
 
+  useEffect(() => {
+    if (
+      selectedMusicTrackId &&
+      !musicTracks.some((t) => t.id === selectedMusicTrackId)
+    ) {
+      setSelectedMusicTrackId(musicTracks[0]?.id ?? "");
+    } else if (!selectedMusicTrackId && musicTracks.length > 0) {
+      setSelectedMusicTrackId(musicTracks[0].id);
+    }
+  }, [musicTracks, selectedMusicTrackId]);
+
   const activeMediaUrl = useMemo(() => {
     if (!selectedClip) return null;
     return previewMode === "rendered"
@@ -149,72 +164,31 @@ export function ClipVaultView({
       : selectedClip.raw_media_url ?? selectedClip.rendered_media_url;
   }, [previewMode, selectedClip]);
 
-  const panCurvePath = useMemo(() => {
-    if (!selectedClip) return "";
-    const kfs =
-      selectedClip.pan_keyframes.length >= 2
-        ? selectedClip.pan_keyframes
-        : [
-            { time_sec: 0, center_x_norm: 0.5 },
-            {
-              time_sec: Math.max(1, selectedClip.duration_sec),
-              center_x_norm: 0.5,
-            },
-          ];
-    const maxT = Math.max(
-      selectedClip.duration_sec,
-      kfs[kfs.length - 1]?.time_sec ?? 1,
-      0.1
-    );
-    const pts = kfs.map((kf) => {
-      const x = ((kf.time_sec / maxT) * 280).toFixed(1);
-      const y = (
-        (1 - Math.min(1, Math.max(0, kf.center_x_norm))) * 40 +
-        8
-      ).toFixed(1);
-      return `${x},${y}`;
-    });
-    return `M ${pts.join(" L ")}`;
-  }, [selectedClip]);
-
-  const handleRetrim = async () => {
+  const handleRenderShort = async () => {
     if (!selectedClip) return;
-    setIsRetrimming(true);
-    try {
-      const updated = await retrimClip(selectedClip.id, trimStart, trimEnd);
-      setSelectedClipId(updated.id);
-      await onClipsUpdated();
-      onNotify(
-        `Re-rendered 9:16 Short (${formatSeconds(trimStart)} – ${formatSeconds(trimEnd)}).`
-      );
-    } catch (err) {
-      onNotify(
-        err instanceof Error ? err.message : "Failed to re-render trim."
-      );
-    } finally {
-      setIsRetrimming(false);
-    }
-  };
-
-  const handleApplyTemplate = async () => {
-    if (!selectedClip) return;
-    setIsApplyingTemplate(true);
+    setIsRenderingShort(true);
     try {
       const updated = await applyClipTemplate(
         selectedClip.id,
-        selectedTemplate
+        selectedTemplate,
+        selectedMusicTrackId,
+        trimStart,
+        trimEnd
       );
       setSelectedClipId(updated.id);
       await onClipsUpdated();
+      const trackLabel =
+        musicTracks.find((t) => t.id === selectedMusicTrackId)?.name ??
+        "Original Audio";
       onNotify(
-        `Applied ${formatEditTemplateLabel(updated.edit_template)} and re-rendered 9:16 Short.`
+        `Rendered 9:16 Short (${formatSeconds(trimStart)} – ${formatSeconds(trimEnd)}) with ${trackLabel}.`
       );
     } catch (err) {
       onNotify(
-        err instanceof Error ? err.message : "Failed to apply editing template."
+        err instanceof Error ? err.message : "Failed to render 9:16 Short."
       );
     } finally {
-      setIsApplyingTemplate(false);
+      setIsRenderingShort(false);
     }
   };
 
@@ -239,10 +213,10 @@ export function ClipVaultView({
       );
       setSelectedClipId(updated.id);
       await onClipsUpdated();
-      onNotify(`Saved metadata for ${formatClipHeading(updated)}.`);
+      onNotify(`Saved details for ${formatClipHeading(updated)}.`);
     } catch (err) {
       onNotify(
-        err instanceof Error ? err.message : "Failed to save clip metadata."
+        err instanceof Error ? err.message : "Failed to save clip details."
       );
     } finally {
       setIsSavingMetadata(false);
@@ -250,8 +224,9 @@ export function ClipVaultView({
   };
 
   const handleCopyMetadata = async (clip: ClipRecord) => {
+    const activeTitle = metaTitle.trim() || clip.suggested_title;
     const ok = await copyToClipboard(
-      `${clip.suggested_title}\n\n${clip.suggested_hashtags}`
+      `${activeTitle}\n\n${clip.suggested_hashtags}`
     );
     if (ok) {
       setCopiedClipId(clip.id);
@@ -360,26 +335,19 @@ export function ClipVaultView({
     ? chamberClipIds.indexOf(selectedClip.id)
     : -1;
 
-  const trimTotal = Math.max(0.5, selectedClip?.duration_sec ?? 10);
-  const trimLeftPct = Math.min(100, Math.max(0, (trimStart / trimTotal) * 100));
-  const trimWidthPct = Math.min(
-    100 - trimLeftPct,
-    Math.max(4, ((trimEnd - trimStart) / trimTotal) * 100)
-  );
-
   return (
     <section className="space-y-4">
-      {/* Collapsible Inline Import & Recover Short Panel */}
+      {/* Collapsible Import & Recover Short Drawer */}
       {importPanelOpen && (
-        <div className="linear-card p-4 space-y-4">
+        <div className="linear-card space-y-4 p-4">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-3">
             <div>
               <h2 className="text-[14px] font-semibold tracking-[-0.01em] text-ink">
                 Import &amp; Recover Short
               </h2>
               <p className="mt-0.5 text-[12px] text-ink-subtle">
-                Ingest a YouTube Short URL or recover clean 16:9 segments from
-                local edited 9:16 exports.
+                Ingest a YouTube Short URL or split local 9:16 exports back into
+                reusable clips.
               </p>
             </div>
 
@@ -397,13 +365,13 @@ export function ClipVaultView({
                     setImportMode("url");
                     setRecoveryError(null);
                   }}
-                  className={`min-h-8 rounded-sm px-3 py-1 text-[12px] font-medium transition-colors ${
+                  className={`min-h-8 shrink-0 whitespace-nowrap rounded-sm px-3 py-1 text-[12px] font-medium transition-colors ${
                     importMode === "url"
                       ? "bg-surface-2 text-ink"
                       : "text-ink-subtle hover:text-ink-muted"
                   }`}
                 >
-                  YouTube Short URL
+                  YouTube URL
                 </button>
                 <button
                   type="button"
@@ -413,7 +381,7 @@ export function ClipVaultView({
                     setImportMode("paths");
                     setRecoveryError(null);
                   }}
-                  className={`min-h-8 rounded-sm px-3 py-1 text-[12px] font-medium transition-colors ${
+                  className={`min-h-8 shrink-0 whitespace-nowrap rounded-sm px-3 py-1 text-[12px] font-medium transition-colors ${
                     importMode === "paths"
                       ? "bg-surface-2 text-ink"
                       : "text-ink-subtle hover:text-ink-muted"
@@ -427,7 +395,7 @@ export function ClipVaultView({
                 type="button"
                 onClick={() => onSetImportPanelOpen(false)}
                 aria-label="Collapse import panel"
-                className="button-tertiary min-h-9 px-2.5 text-[12px]"
+                className="button-tertiary min-h-8 shrink-0 whitespace-nowrap px-2.5 text-[12px]"
               >
                 <ChevronUp className="h-4 w-4" aria-hidden="true" />
                 <span>Hide</span>
@@ -465,7 +433,7 @@ export function ClipVaultView({
                 <button
                   type="submit"
                   disabled={isRecovering}
-                  className="button-primary shrink-0"
+                  className="button-primary shrink-0 whitespace-nowrap"
                 >
                   {isRecovering ? (
                     <>
@@ -484,7 +452,7 @@ export function ClipVaultView({
                 </button>
               </div>
 
-              <label className="inline-flex min-h-10 cursor-pointer items-center gap-2.5 text-[12px] text-ink-muted">
+              <label className="inline-flex min-h-8 cursor-pointer items-center gap-2.5 text-[12px] text-ink-muted">
                 <input
                   type="checkbox"
                   checked={splitMontageCuts}
@@ -508,13 +476,13 @@ export function ClipVaultView({
                   rows={2}
                   value={pathsText}
                   onChange={(e) => setPathsText(e.target.value)}
-                  placeholder="/Users/milos-dev/Movies/Clipper/exports/montage_part12.mp4"
+                  placeholder="C:\Videos\montage_part12.mp4"
                   className="text-input mt-1.5 min-h-[68px] font-mono text-[12px]"
                 />
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <label className="inline-flex min-h-10 cursor-pointer items-center gap-2.5 text-[12px] text-ink-muted">
+                <label className="inline-flex min-h-8 cursor-pointer items-center gap-2.5 text-[12px] text-ink-muted">
                   <input
                     type="checkbox"
                     checked={splitMontageCuts}
@@ -529,7 +497,7 @@ export function ClipVaultView({
                     type="button"
                     onClick={handleDemoRecovery}
                     disabled={isRecovering}
-                    className="button-secondary"
+                    className="button-secondary shrink-0 whitespace-nowrap"
                   >
                     <Sparkles
                       className="h-3.5 w-3.5 text-ink-subtle"
@@ -541,7 +509,7 @@ export function ClipVaultView({
                   <button
                     type="submit"
                     disabled={isRecovering}
-                    className="button-primary"
+                    className="button-primary shrink-0 whitespace-nowrap"
                   >
                     {isRecovering ? (
                       <>
@@ -570,24 +538,21 @@ export function ClipVaultView({
           )}
 
           {recoveryResults.length > 0 && (
-            <div className="rounded-md border border-hairline bg-surface-2 p-3 text-[12px] text-ink-muted space-y-1">
+            <div className="space-y-1 rounded-md border border-hairline bg-surface-2 p-3 text-[12px] text-ink-muted">
               {recoveryResults.map((res, idx) => (
                 <div
                   key={`${res.source_path}-${idx}`}
                   className="flex flex-wrap items-center gap-2 tabular-nums"
                 >
-                  <span className="h-2 w-2 rounded-full bg-success" aria-hidden="true" />
+                  <span
+                    className="h-2 w-2 rounded-full bg-success"
+                    aria-hidden="true"
+                  />
                   <span className="font-medium text-ink">
                     {res.imported_clips.length} segment
                     {res.imported_clips.length === 1 ? "" : "s"}
                   </span>
-                  <span>recovered from</span>
-                  <span className="font-mono text-[11px] text-ink-muted truncate max-w-md">
-                    {res.source_path}
-                  </span>
-                  <span className="text-ink-subtle">
-                    (crop y={res.detected_crop_y}, h={res.detected_crop_h})
-                  </span>
+                  <span>recovered</span>
                 </div>
               ))}
             </div>
@@ -595,7 +560,7 @@ export function ClipVaultView({
         </div>
       )}
 
-      {/* Filter Bar */}
+      {/* Clean Filter Bar */}
       <div className="linear-card flex flex-col gap-3 p-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-1.5">
           {TAG_FILTERS.map((item) => {
@@ -606,10 +571,10 @@ export function ClipVaultView({
                 type="button"
                 aria-pressed={active}
                 onClick={() => onFilterChange({ ...filter, tag: item.value })}
-                className={`min-h-9 rounded-full px-3.5 py-1.5 text-[12px] font-medium transition-colors active:scale-[0.96] ${
+                className={`min-h-8 shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[12px] font-medium transition-colors active:scale-[0.96] ${
                   active
-                    ? "bg-surface-2 text-ink border border-hairline-strong"
-                    : "bg-canvas text-ink-subtle border border-transparent hover:text-ink-muted"
+                    ? "border border-hairline-strong bg-surface-2 text-ink"
+                    : "border border-transparent bg-canvas text-ink-subtle hover:text-ink-muted"
                 }`}
               >
                 {item.label}
@@ -619,7 +584,7 @@ export function ClipVaultView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 sm:w-48 sm:flex-none">
+          <div className="relative flex-1 sm:w-44 sm:flex-none">
             <label htmlFor="clip-enemy-search" className="sr-only">
               Filter by enemy champion
             </label>
@@ -637,8 +602,8 @@ export function ClipVaultView({
                   enemy_champion: e.target.value || null,
                 })
               }
-              placeholder="Enemy champion…"
-              className="text-input min-h-9 py-1.5 pl-9 text-[12px]"
+              placeholder="Search champion…"
+              className="text-input min-h-8 py-1 pl-9 text-[12px]"
             />
           </div>
 
@@ -648,7 +613,7 @@ export function ClipVaultView({
             onClick={() =>
               onFilterChange({ ...filter, unused_only: !filter.unused_only })
             }
-            className={`inline-flex min-h-9 items-center gap-2 rounded-md border px-3 py-1.5 text-[12px] font-medium transition-colors active:scale-[0.96] ${
+            className={`inline-flex min-h-8 shrink-0 whitespace-nowrap items-center gap-2 rounded-md border px-3 py-1 text-[12px] font-medium transition-colors active:scale-[0.96] ${
               filter.unused_only
                 ? "border-hairline-strong bg-surface-2 text-ink"
                 : "border-hairline bg-canvas text-ink-subtle hover:text-ink-muted"
@@ -667,33 +632,31 @@ export function ClipVaultView({
             type="button"
             onClick={() => onSetImportPanelOpen(!importPanelOpen)}
             aria-expanded={importPanelOpen}
-            className="button-secondary min-h-9 py-1.5 text-[12px]"
+            className="button-secondary min-h-8 shrink-0 whitespace-nowrap py-1 text-[12px]"
           >
-            <Download className="h-3.5 w-3.5 text-ink-subtle" aria-hidden="true" />
-            <span>Import / Recover</span>
+            <Download
+              className="h-3.5 w-3.5 shrink-0 text-ink-subtle"
+              aria-hidden="true"
+            />
+            <span>Import</span>
             {importPanelOpen ? (
-              <ChevronUp className="h-3.5 w-3.5 text-ink-subtle" aria-hidden="true" />
+              <ChevronUp className="h-3.5 w-3.5 shrink-0 text-ink-subtle" aria-hidden="true" />
             ) : (
-              <ChevronDown className="h-3.5 w-3.5 text-ink-subtle" aria-hidden="true" />
+              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-ink-subtle" aria-hidden="true" />
             )}
           </button>
         </div>
       </div>
 
-      {/* 3-Pane NLE Workspace */}
+      {/* 3-Pane Workspace */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        {/* Pane 1 (4/12): Scannable Clip List */}
-        <div className="linear-card flex flex-col p-3 xl:col-span-4">
-          <div className="flex items-center justify-between px-1 pb-3">
-            <div>
-              <h2 className="text-[14px] font-semibold tracking-[-0.01em] text-ink">
-                Clip Library
-              </h2>
-              <p className="text-[11px] text-ink-subtle">
-                Tagged plays &amp; recovered segments
-              </p>
-            </div>
-            <span className="status-badge tabular-nums">
+        {/* Pane 1 (4/12): Clean Clip List */}
+        <div className="linear-card flex flex-col p-3.5 xl:col-span-4">
+          <div className="flex items-center justify-between gap-2 pb-3">
+            <h2 className="text-[14px] font-semibold tracking-[-0.01em] text-ink">
+              Clip Library
+            </h2>
+            <span className="status-badge tabular-nums shrink-0">
               {clips.length} clip{clips.length === 1 ? "" : "s"}
             </span>
           </div>
@@ -705,12 +668,11 @@ export function ClipVaultView({
                 No clips match this filter
               </p>
               <p className="mt-1 text-[12px] text-ink-subtle">
-                Run Simulate Match or import a YouTube Short to populate the
-                vault.
+                Click Simulate Match or Import a Short to get started.
               </p>
             </div>
           ) : (
-            <ul className="max-h-[820px] space-y-2 overflow-y-auto pr-1">
+            <ul className="max-h-[780px] space-y-2 overflow-y-auto pr-1">
               {clips.map((clip) => {
                 const isSelected = selectedClip?.id === clip.id;
                 const trimLen = Math.max(
@@ -718,14 +680,15 @@ export function ClipVaultView({
                   clip.trim_end_sec - clip.trim_start_sec
                 );
                 const slotPos = chamberClipIds.indexOf(clip.id);
+                const isClutchHp = clip.min_hp_pct > 0 && clip.min_hp_pct < 35;
 
                 return (
                   <li key={clip.id}>
                     <div
                       className={`relative rounded-lg border p-2.5 transition-colors ${
                         isSelected
-                          ? "bg-surface-2 border-hairline-strong"
-                          : "bg-surface-1 border-hairline hover:bg-surface-2/60"
+                          ? "border-hairline-strong bg-surface-2"
+                          : "border-hairline bg-surface-1 hover:bg-surface-2/60"
                       }`}
                     >
                       {isSelected && (
@@ -740,8 +703,7 @@ export function ClipVaultView({
                         onClick={() => setSelectedClipId(clip.id)}
                         className="flex w-full items-start gap-3 text-left transition-transform active:scale-[0.99]"
                       >
-                        {/* 16:9 Thumbnail Frame (concentric 6px inside 12px card) */}
-                        <div className="relative aspect-video w-26 shrink-0 overflow-hidden rounded-sm bg-canvas">
+                        <div className="relative aspect-video w-24 shrink-0 overflow-hidden rounded-sm bg-canvas">
                           {clip.thumbnail_url ? (
                             <img
                               src={clip.thumbnail_url}
@@ -749,13 +711,9 @@ export function ClipVaultView({
                               className="img-hairline h-full w-full rounded-sm object-cover"
                             />
                           ) : (
-                            <div className="img-hairline flex h-full w-full flex-col items-center justify-center rounded-sm bg-canvas px-1.5 text-center">
-                              <span className="truncate max-w-full font-mono text-[10px] font-medium text-ink-muted">
-                                {clip.enemy_champion?.trim() ||
-                                  formatClipHeading(clip)}
-                              </span>
-                              <span className="font-mono text-[9px] text-ink-tertiary">
-                                9:16
+                            <div className="img-hairline flex h-full w-full items-center justify-center rounded-sm bg-canvas px-1.5 text-center">
+                              <span className="max-w-full truncate font-mono text-[10px] font-medium text-ink-muted">
+                                {clip.enemy_champion?.trim() || "Jhin"}
                               </span>
                             </div>
                           )}
@@ -769,17 +727,9 @@ export function ClipVaultView({
                             <span className="text-[12px] font-semibold text-ink">
                               {formatClipHeading(clip)}
                             </span>
-                            <span className="rounded-xs border border-hairline bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
-                              {formatEditTemplateLabel(clip.edit_template)}
-                            </span>
-                            {clip.is_recovered_from_short && (
-                              <span className="rounded-xs border border-hairline bg-surface-3 px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
-                                Recovered
-                              </span>
-                            )}
-                            {clip.used_in_short && (
-                              <span className="rounded-xs bg-surface-3 px-1.5 py-0.5 text-[10px] text-ink-subtle">
-                                Used
+                            {isClutchHp && (
+                              <span className="tabular-nums rounded-xs border border-hairline bg-surface-3 px-1.5 py-0.5 font-mono text-[10px] font-medium text-ink">
+                                {Math.round(clip.min_hp_pct)}% HP
                               </span>
                             )}
                             {slotPos >= 0 && (
@@ -793,8 +743,8 @@ export function ClipVaultView({
                             {clip.suggested_title}
                           </p>
 
-                          <div className="mt-2 flex flex-wrap gap-1">
-                            {clip.tags.slice(0, 3).map((tag) => (
+                          <div className="mt-1.5 flex flex-wrap gap-1">
+                            {clip.tags.slice(0, 2).map((tag) => (
                               <span
                                 key={tag}
                                 className="rounded-xs border border-hairline bg-canvas px-1.5 py-0.5 text-[10px] text-ink-subtle"
@@ -802,31 +752,25 @@ export function ClipVaultView({
                                 {displayTagLabel(tag)}
                               </span>
                             ))}
+                            {clip.used_in_short && (
+                              <span className="rounded-xs bg-surface-3 px-1.5 py-0.5 text-[10px] text-ink-subtle">
+                                Used
+                              </span>
+                            )}
                           </div>
                         </div>
                       </button>
 
-                      <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-hairline pt-2">
-                        <div className="flex flex-1 items-center gap-2">
-                          <span className="tabular-nums font-mono text-[11px] text-ink-subtle">
-                            HP {clip.min_hp_pct}%
-                          </span>
-                          <div className="h-1 flex-1 overflow-hidden rounded-full bg-canvas">
-                            <div
-                              className="h-full rounded-full bg-ink-muted"
-                              style={{
-                                width: `${Math.min(100, Math.max(6, clip.min_hp_pct))}%`,
-                              }}
-                            />
-                          </div>
-                        </div>
-
+                      <div className="mt-2 flex items-center justify-end border-t border-hairline pt-2">
                         <button
                           type="button"
                           onClick={() => onAddToChamber(clip)}
-                          className="inline-flex min-h-8 items-center gap-1 rounded-md border border-hairline bg-surface-1 px-2.5 py-1 text-[11px] font-medium text-ink-muted transition-colors hover:border-hairline-strong hover:text-ink active:scale-[0.96]"
+                          className="inline-flex min-h-7 shrink-0 whitespace-nowrap items-center gap-1 rounded-md border border-hairline bg-surface-1 px-2.5 py-1 text-[11px] font-medium text-ink-muted transition-colors hover:border-hairline-strong hover:text-ink active:scale-[0.96]"
                         >
-                          <Plus className="h-3 w-3" aria-hidden="true" />
+                          <Plus
+                            className="h-3 w-3 shrink-0"
+                            aria-hidden="true"
+                          />
                           <span>
                             {slotPos >= 0 ? `Slot ${slotPos + 1}` : "Add to Montage"}
                           </span>
@@ -840,9 +784,9 @@ export function ClipVaultView({
           )}
         </div>
 
-        {/* Pane 2 (4/12): 9:16 Vertical Stage & Dual Range Trim */}
+        {/* Pane 2 (4/12): 9:16 Stage & Unified Quick Render */}
         <div className="linear-card flex flex-col justify-between gap-4 p-4 xl:col-span-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center justify-between gap-2">
             <div
               className="inline-flex rounded-md border border-hairline bg-canvas p-0.5"
               role="group"
@@ -852,25 +796,25 @@ export function ClipVaultView({
                 type="button"
                 aria-pressed={previewMode === "rendered"}
                 onClick={() => setPreviewMode("rendered")}
-                className={`min-h-8 rounded-sm px-2.5 py-1 text-[12px] font-medium transition-colors ${
+                className={`min-h-8 shrink-0 whitespace-nowrap rounded-sm px-2.5 py-1 text-[12px] font-medium transition-colors ${
                   previewMode === "rendered"
                     ? "bg-surface-2 text-ink"
                     : "text-ink-subtle hover:text-ink-muted"
                 }`}
               >
-                9:16 Short
+                Short
               </button>
               <button
                 type="button"
                 aria-pressed={previewMode === "raw"}
                 onClick={() => setPreviewMode("raw")}
-                className={`min-h-8 rounded-sm px-2.5 py-1 text-[12px] font-medium transition-colors ${
+                className={`min-h-8 shrink-0 whitespace-nowrap rounded-sm px-2.5 py-1 text-[12px] font-medium transition-colors ${
                   previewMode === "raw"
                     ? "bg-surface-2 text-ink"
                     : "text-ink-subtle hover:text-ink-muted"
                 }`}
               >
-                Raw Crop
+                Raw
               </button>
             </div>
 
@@ -878,22 +822,22 @@ export function ClipVaultView({
               type="button"
               aria-pressed={showYtSafeZone}
               onClick={() => setShowYtSafeZone((prev) => !prev)}
-              className={`inline-flex min-h-8 items-center gap-1.5 rounded-md border px-2.5 py-1 text-[12px] font-medium transition-colors active:scale-[0.96] ${
+              className={`inline-flex min-h-8 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-md border px-2.5 py-1 text-[12px] font-medium transition-colors active:scale-[0.96] ${
                 showYtSafeZone
                   ? "border-hairline-strong bg-surface-2 text-ink"
                   : "border-hairline bg-canvas text-ink-subtle hover:text-ink-muted"
               }`}
             >
-              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>YT Safe Zone</span>
+              <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Safe Zone</span>
             </button>
           </div>
 
-          {/* Dedicated non-overlapping stage status line above bezel */}
+          {/* Centered 9:16 Phone Preview */}
           <div className="flex flex-col items-center">
-            <div className="mb-2 flex w-full max-w-[248px] items-center justify-between text-[11px] text-ink-subtle">
+            <div className="mb-1.5 flex w-full max-w-[236px] items-center justify-between text-[11px] text-ink-subtle">
               <span className="font-mono">
-                @jnrgames1 · {previewMode === "rendered" ? "9:16" : "RAW"}
+                {previewMode === "rendered" ? "9:16 Short" : "16:9 Raw"}
               </span>
               <span className="tabular-nums font-mono text-ink-muted">
                 {selectedClip
@@ -902,12 +846,11 @@ export function ClipVaultView({
               </span>
             </div>
 
-            {/* Concentric Phone Stage Bezel: rounded-xl (16px) + p-2 (8px) -> inner rounded-md (8px) */}
             <div className="rounded-xl border border-hairline bg-canvas p-2">
-              <div className="media-frame relative aspect-[9/16] w-[232px] overflow-hidden rounded-md bg-surface-1 sm:w-[244px]">
+              <div className="media-frame relative aspect-[9/16] w-[224px] overflow-hidden rounded-md bg-surface-1 sm:w-[236px]">
                 {!selectedClip ? (
                   <div className="flex h-full w-full items-center justify-center p-6 text-center text-[12px] text-ink-subtle">
-                    Select a clip from the library to preview in 9:16.
+                    Select a clip from the library.
                   </div>
                 ) : activeMediaUrl ? (
                   <video
@@ -919,7 +862,7 @@ export function ClipVaultView({
                   />
                 ) : (
                   <div className="flex h-full w-full flex-col justify-between p-4 text-center">
-                    <div className="border-b border-hairline pb-2 text-[11px] font-mono text-ink-subtle">
+                    <div className="border-b border-hairline pb-2 font-mono text-[10px] text-ink-subtle">
                       1080×1920 @ 60fps
                     </div>
                     <div className="space-y-1.5">
@@ -934,20 +877,10 @@ export function ClipVaultView({
                         {formatSeconds(trimStart)} → {formatSeconds(trimEnd)}
                       </p>
                     </div>
-                    {!showYtSafeZone ? (
-                      <p className="truncate rounded-xs bg-surface-2 px-2 py-1 font-mono text-[10px] text-ink-subtle">
-                        {previewMode === "rendered"
-                          ? selectedClip.rendered_short_path ??
-                            "Pending 9:16 render"
-                          : selectedClip.raw_clip_path}
-                      </p>
-                    ) : (
-                      <div className="h-14 shrink-0" aria-hidden="true" />
-                    )}
+                    <div className="h-12 shrink-0" aria-hidden="true" />
                   </div>
                 )}
 
-                {/* Non-blocking YouTube Shorts Safe-Zone HUD guide (bottom area only) */}
                 {selectedClip && showYtSafeZone && (
                   <div
                     aria-hidden="true"
@@ -959,7 +892,7 @@ export function ClipVaultView({
                           @jnrgames1
                         </p>
                         <p className="line-clamp-2 text-[10px] leading-snug text-ink-muted/85">
-                          {selectedClip.suggested_title}
+                          {metaTitle || selectedClip.suggested_title}
                         </p>
                       </div>
 
@@ -976,388 +909,312 @@ export function ClipVaultView({
             </div>
           </div>
 
-          {/* Dual Range Trim Controls */}
+          {/* Unified Quick Render Controls */}
           {selectedClip ? (
             <div className="space-y-3 border-t border-hairline pt-3">
-              {/* Camera Pan Sparkline & Trim Band */}
-              <div className="linear-well p-2.5">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-medium text-ink-muted">
-                    Trim &amp; Camera Pan
-                  </span>
-                  <span className="tabular-nums font-mono text-ink">
-                    {formatSeconds(Math.max(0.5, trimEnd - trimStart))} /{" "}
-                    {formatSeconds(selectedClip.duration_sec)}
-                  </span>
-                </div>
-
-                <svg
-                  viewBox="0 0 280 56"
-                  className="mt-1.5 h-11 w-full"
-                  role="img"
-                  aria-label="Camera pan trajectory across clip duration"
-                >
-                  <line
-                    x1="0"
-                    y1="28"
-                    x2="280"
-                    y2="28"
-                    stroke="var(--color-hairline-strong)"
-                    strokeDasharray="3 3"
-                  />
-                  <path
-                    d={panCurvePath}
-                    fill="none"
-                    stroke="var(--color-primary)"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-
-                <div className="relative mt-1 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
-                  <div
-                    className="absolute inset-y-0 rounded-full bg-primary"
-                    style={{
-                      left: `${trimLeftPct}%`,
-                      width: `${trimWidthPct}%`,
+              <div className="grid grid-cols-2 gap-3">
+                {/* Start */}
+                <div>
+                  <div className="flex items-center justify-between text-[11px]">
+                    <label
+                      htmlFor="trim-start-slider"
+                      className="font-medium text-ink-muted"
+                    >
+                      Start
+                    </label>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTrimStart((v) =>
+                            Math.max(0, Number((v - 0.5).toFixed(1)))
+                          )
+                        }
+                        aria-label="Nudge start earlier"
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-xs border border-hairline bg-surface-2 text-ink-muted hover:text-ink"
+                      >
+                        <Minus className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                      <span className="tabular-nums w-10 text-center font-mono text-[11px] text-ink">
+                        {formatSeconds(trimStart)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTrimStart((v) =>
+                            Math.min(
+                              trimEnd - 0.5,
+                              Number((v + 0.5).toFixed(1))
+                            )
+                          )
+                        }
+                        aria-label="Nudge start later"
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-xs border border-hairline bg-surface-2 text-ink-muted hover:text-ink"
+                      >
+                        <Plus className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    id="trim-start-slider"
+                    type="range"
+                    min={0}
+                    max={Math.max(0.5, selectedClip.duration_sec - 0.5)}
+                    step={0.1}
+                    value={trimStart}
+                    aria-valuetext={formatSeconds(trimStart)}
+                    onChange={(e) => {
+                      const next = parseFloat(e.target.value);
+                      setTrimStart(
+                        Math.min(next, Math.max(0, trimEnd - 0.5))
+                      );
                     }}
+                    className="linear-range mt-1"
                   />
                 </div>
 
-                <div className="mt-2.5 flex justify-end">
-                  <button
-                    type="button"
-                    onClick={() => onOpenInEditor(selectedClip)}
-                    className="button-secondary min-h-8 px-2.5 py-1 text-[11px]"
-                  >
-                    <Scissors className="h-3 w-3 text-ink-subtle" aria-hidden="true" />
-                    <span>Open in Editor</span>
-                  </button>
+                {/* End */}
+                <div>
+                  <div className="flex items-center justify-between text-[11px]">
+                    <label
+                      htmlFor="trim-end-slider"
+                      className="font-medium text-ink-muted"
+                    >
+                      End
+                    </label>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTrimEnd((v) =>
+                            Math.max(
+                              trimStart + 0.5,
+                              Number((v - 0.5).toFixed(1))
+                            )
+                          )
+                        }
+                        aria-label="Nudge end earlier"
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-xs border border-hairline bg-surface-2 text-ink-muted hover:text-ink"
+                      >
+                        <Minus className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                      <span className="tabular-nums w-10 text-center font-mono text-[11px] text-ink">
+                        {formatSeconds(trimEnd)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTrimEnd((v) =>
+                            Math.min(
+                              selectedClip.duration_sec,
+                              Number((v + 0.5).toFixed(1))
+                            )
+                          )
+                        }
+                        aria-label="Nudge end later"
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-xs border border-hairline bg-surface-2 text-ink-muted hover:text-ink"
+                      >
+                        <Plus className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    id="trim-end-slider"
+                    type="range"
+                    min={0.5}
+                    max={selectedClip.duration_sec}
+                    step={0.1}
+                    value={trimEnd}
+                    aria-valuetext={formatSeconds(trimEnd)}
+                    onChange={(e) => {
+                      const next = parseFloat(e.target.value);
+                      setTrimEnd(
+                        Math.max(
+                          next,
+                          Math.min(selectedClip.duration_sec, trimStart + 0.5)
+                        )
+                      );
+                    }}
+                    className="linear-range mt-1"
+                  />
                 </div>
               </div>
 
-              {/* Start Trim Slider */}
-              <div>
-                <div className="flex items-center justify-between text-[12px]">
-                  <label
-                    htmlFor="trim-start-slider"
-                    className="font-medium text-ink-muted"
-                  >
-                    Start Time
-                  </label>
-                  <div className="flex items-center gap-1">
+              {/* Style Pills */}
+              <div
+                role="radiogroup"
+                aria-label="Editing style"
+                className="grid grid-cols-2 gap-1.5"
+              >
+                {EDIT_TEMPLATE_OPTIONS.map((tpl) => {
+                  const active = selectedTemplate === tpl.value;
+                  return (
                     <button
+                      key={tpl.value}
                       type="button"
-                      onClick={() =>
-                        setTrimStart((v) =>
-                          Math.max(0, Number((v - 0.5).toFixed(1)))
-                        )
-                      }
-                      aria-label="Nudge start earlier by 0.5 seconds"
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-xs border border-hairline bg-surface-2 text-ink-muted hover:text-ink"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => setSelectedTemplate(tpl.value)}
+                      className={`flex min-h-8 items-center justify-between gap-2 rounded-md border px-2.5 py-1 text-left text-[11px] font-medium transition-colors ${
+                        active
+                          ? "border-hairline-strong bg-surface-2 text-ink"
+                          : "border-hairline bg-canvas text-ink-subtle hover:text-ink-muted"
+                      }`}
                     >
-                      <Minus className="h-3 w-3" aria-hidden="true" />
+                      <span className="truncate">{tpl.label}</span>
+                      <span
+                        aria-hidden="true"
+                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                          active ? "bg-primary" : "bg-hairline-strong"
+                        }`}
+                      />
                     </button>
-                    <span className="tabular-nums w-12 text-center font-mono text-[12px] text-ink">
-                      {formatSeconds(trimStart)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setTrimStart((v) =>
-                          Math.min(trimEnd - 0.5, Number((v + 0.5).toFixed(1)))
-                        )
-                      }
-                      aria-label="Nudge start later by 0.5 seconds"
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-xs border border-hairline bg-surface-2 text-ink-muted hover:text-ink"
-                    >
-                      <Plus className="h-3 w-3" aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-                <input
-                  id="trim-start-slider"
-                  type="range"
-                  min={0}
-                  max={Math.max(0.5, selectedClip.duration_sec - 0.5)}
-                  step={0.1}
-                  value={trimStart}
-                  aria-valuetext={formatSeconds(trimStart)}
-                  onChange={(e) => {
-                    const next = parseFloat(e.target.value);
-                    setTrimStart(Math.min(next, Math.max(0, trimEnd - 0.5)));
-                  }}
-                  className="linear-range"
-                />
+                  );
+                })}
               </div>
 
-              {/* End Trim Slider */}
+              {/* Audio Track Picker */}
               <div>
-                <div className="flex items-center justify-between text-[12px]">
-                  <label
-                    htmlFor="trim-end-slider"
-                    className="font-medium text-ink-muted"
+                <label
+                  htmlFor="clip-audio-select"
+                  className="block text-[11px] font-medium text-ink-muted"
+                >
+                  Audio Track
+                </label>
+                <div className="relative mt-1">
+                  <Music
+                    className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-tertiary"
+                    aria-hidden="true"
+                  />
+                  <select
+                    id="clip-audio-select"
+                    value={selectedMusicTrackId}
+                    onChange={(e) => setSelectedMusicTrackId(e.target.value)}
+                    className="text-input min-h-9 truncate py-1.5 pl-9 text-[12px]"
                   >
-                    End Time
-                  </label>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setTrimEnd((v) =>
-                          Math.max(
-                            trimStart + 0.5,
-                            Number((v - 0.5).toFixed(1))
-                          )
-                        )
-                      }
-                      aria-label="Nudge end earlier by 0.5 seconds"
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-xs border border-hairline bg-surface-2 text-ink-muted hover:text-ink"
-                    >
-                      <Minus className="h-3 w-3" aria-hidden="true" />
-                    </button>
-                    <span className="tabular-nums w-12 text-center font-mono text-[12px] text-ink">
-                      {formatSeconds(trimEnd)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setTrimEnd((v) =>
-                          Math.min(
-                            selectedClip.duration_sec,
-                            Number((v + 0.5).toFixed(1))
-                          )
-                        )
-                      }
-                      aria-label="Nudge end later by 0.5 seconds"
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-xs border border-hairline bg-surface-2 text-ink-muted hover:text-ink"
-                    >
-                      <Plus className="h-3 w-3" aria-hidden="true" />
-                    </button>
-                  </div>
+                    <option value="">Keep Original Audio</option>
+                    {musicTracks.map((track) => (
+                      <option key={track.id} value={track.id}>
+                        {track.name} ({formatSeconds(track.duration_sec)})
+                      </option>
+                    ))}
+                  </select>
                 </div>
-                <input
-                  id="trim-end-slider"
-                  type="range"
-                  min={0.5}
-                  max={selectedClip.duration_sec}
-                  step={0.1}
-                  value={trimEnd}
-                  aria-valuetext={formatSeconds(trimEnd)}
-                  onChange={(e) => {
-                    const next = parseFloat(e.target.value);
-                    setTrimEnd(
-                      Math.max(
-                        next,
-                        Math.min(selectedClip.duration_sec, trimStart + 0.5)
-                      )
-                    );
-                  }}
-                  className="linear-range"
-                />
               </div>
 
               <button
                 type="button"
-                onClick={handleRetrim}
-                disabled={isRetrimming}
-                className="button-primary w-full"
+                onClick={handleRenderShort}
+                disabled={isRenderingShort}
+                className="button-primary w-full shrink-0 whitespace-nowrap"
               >
-                {isRetrimming ? (
+                {isRenderingShort ? (
                   <>
                     <Loader2
-                      className="h-3.5 w-3.5 animate-spin"
+                      className="h-3.5 w-3.5 shrink-0 animate-spin"
                       aria-hidden="true"
                     />
-                    <span>Re-rendering Trim…</span>
+                    <span>Rendering Short…</span>
                   </>
                 ) : (
                   <>
-                    <Scissors className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Re-render Trim</span>
+                    <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>Render Short</span>
                   </>
                 )}
               </button>
-
-              {/* Editing Template Picker */}
-              <div className="space-y-2.5 border-t border-hairline pt-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5 text-[12px] font-medium text-ink">
-                    <Wand2
-                      className="h-3.5 w-3.5 text-ink-subtle"
-                      aria-hidden="true"
-                    />
-                    <span>Editing Template</span>
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onOpenInEditor(selectedClip)}
-                      className="button-secondary min-h-8 px-2.5 py-1 text-[11px]"
-                    >
-                      <Scissors className="h-3 w-3 text-ink-subtle" aria-hidden="true" />
-                      <span>Open in Editor</span>
-                    </button>
-                    <span className="rounded-xs border border-hairline bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
-                      {formatEditTemplateLabel(selectedClip.edit_template)}
-                    </span>
-                  </div>
-                </div>
-
-                <div
-                  role="radiogroup"
-                  aria-label="Editing template"
-                  className="grid grid-cols-1 gap-2 sm:grid-cols-2"
-                >
-                  {EDIT_TEMPLATE_OPTIONS.map((tpl) => {
-                    const active = selectedTemplate === tpl.value;
-                    return (
-                      <button
-                        key={tpl.value}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        onClick={() => setSelectedTemplate(tpl.value)}
-                        className={`flex flex-col items-start gap-1 rounded-md border p-2.5 text-left transition-colors active:scale-[0.98] ${
-                          active
-                            ? "border-hairline-strong bg-surface-2"
-                            : "border-hairline bg-canvas hover:border-hairline-strong hover:bg-surface-2/60"
-                        }`}
-                      >
-                        <div className="flex w-full items-center justify-between gap-2">
-                          <span className="text-[12px] font-medium text-ink">
-                            {tpl.label}
-                          </span>
-                          <span
-                            aria-hidden="true"
-                            className={`h-2 w-2 shrink-0 rounded-full ${
-                              active ? "bg-primary" : "bg-hairline-strong"
-                            }`}
-                          />
-                        </div>
-                        <span className="text-[11px] leading-snug text-ink-subtle">
-                          {tpl.description}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleApplyTemplate}
-                  disabled={isApplyingTemplate}
-                  className="button-primary w-full"
-                >
-                  {isApplyingTemplate ? (
-                    <>
-                      <Loader2
-                        className="h-3.5 w-3.5 animate-spin"
-                        aria-hidden="true"
-                      />
-                      <span>Applying Template…</span>
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Apply Template &amp; Re-render</span>
-                    </>
-                  )}
-                </button>
-              </div>
             </div>
           ) : (
             <p className="text-center text-[12px] text-ink-subtle">
-              Select a clip to edit trim bounds.
+              Select a clip to preview and render.
             </p>
           )}
         </div>
 
-        {/* Pane 3 (4/12): Metadata Inspector */}
+        {/* Pane 3 (4/12): Clean Clip Details & Publish Packaging */}
         <div className="linear-card flex flex-col justify-between gap-4 p-4 xl:col-span-4">
           {!selectedClip ? (
             <div className="flex h-full min-h-[360px] items-center justify-center text-[13px] text-ink-subtle">
-              Select a clip to inspect telemetry and Shorts metadata.
+              Select a clip to edit publish details.
             </div>
           ) : (
             <>
               <div className="space-y-4">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h2 className="text-[14px] font-semibold tracking-[-0.01em] text-ink">
-                      Metadata Inspector
-                    </h2>
-                    <p className="mt-0.5 text-[12px] text-ink-subtle">
-                      Shorts packaging &amp; capture telemetry
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onOpenInEditor(selectedClip)}
-                      className="button-secondary min-h-8 px-2.5 py-1 text-[11px]"
-                    >
-                      <Scissors className="h-3 w-3 text-ink-subtle" aria-hidden="true" />
-                      <span>Open in Editor</span>
-                    </button>
-                    <span className="rounded-xs border border-hairline bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
-                      {formatEditTemplateLabel(selectedClip.edit_template)}
-                    </span>
-                  </div>
+                {/* Clean single-line header */}
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="text-[14px] font-semibold tracking-[-0.01em] text-ink">
+                    Clip Details
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => onOpenInEditor(selectedClip)}
+                    className="button-secondary min-h-8 shrink-0 whitespace-nowrap px-3 py-1 text-[12px]"
+                  >
+                    <Scissors
+                      className="h-3.5 w-3.5 shrink-0 text-ink-subtle"
+                      aria-hidden="true"
+                    />
+                    <span>Open in Editor</span>
+                  </button>
                 </div>
 
-                {/* Copyable Title + Hashtags */}
-                <div className="linear-card-elevated space-y-2.5 p-3.5">
+                {/* Single unified Publish Details form */}
+                <form
+                  onSubmit={handleSaveMetadata}
+                  className="linear-card-elevated space-y-3.5 p-3.5"
+                >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-medium uppercase tracking-[0.04em] text-ink-tertiary">
-                      YouTube Shorts Title &amp; Tags
+                      Publish Details
                     </span>
                     <button
                       type="button"
                       onClick={() => handleCopyMetadata(selectedClip)}
-                      className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-hairline bg-surface-1 px-2.5 py-1 text-[11px] font-medium text-ink-muted hover:border-hairline-strong hover:text-ink active:scale-[0.96] transition-transform"
+                      className="inline-flex min-h-7 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-md border border-hairline bg-surface-1 px-2.5 py-1 text-[11px] font-medium text-ink-muted transition-colors hover:border-hairline-strong hover:text-ink active:scale-[0.96]"
                     >
                       {copiedClipId === selectedClip.id ? (
                         <>
                           <Check
-                            className="h-3.5 w-3.5 text-success"
+                            className="h-3 w-3 shrink-0 text-success"
                             aria-hidden="true"
                           />
                           <span>Copied</span>
                         </>
                       ) : (
                         <>
-                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                          <Copy
+                            className="h-3 w-3 shrink-0"
+                            aria-hidden="true"
+                          />
                           <span>Copy</span>
                         </>
                       )}
                     </button>
                   </div>
 
-                  <p className="text-[14px] font-medium leading-snug text-ink">
-                    {selectedClip.suggested_title}
-                  </p>
-                  <p className="font-mono text-[12px] text-ink-subtle break-words">
-                    {selectedClip.suggested_hashtags}
-                  </p>
-                </div>
-
-                {/* Quick Clip Metadata Editor */}
-                <form
-                  onSubmit={handleSaveMetadata}
-                  className="linear-card-elevated space-y-3 p-3.5"
-                >
-                  <span className="block text-[11px] font-medium uppercase tracking-[0.04em] text-ink-tertiary">
-                    Quick Clip Metadata Editor
-                  </span>
+                  <div>
+                    <label
+                      htmlFor="meta-clip-title"
+                      className="block text-[11px] font-medium text-ink-muted"
+                    >
+                      Shorts Title
+                    </label>
+                    <input
+                      id="meta-clip-title"
+                      type="text"
+                      value={metaTitle}
+                      onChange={(e) => setMetaTitle(e.target.value)}
+                      placeholder="Enter Shorts title…"
+                      className="text-input mt-1 min-h-9 py-1.5 text-[12px]"
+                    />
+                  </div>
 
                   <div>
                     <label
                       htmlFor="meta-enemy-champion"
                       className="block text-[11px] font-medium text-ink-muted"
                     >
-                      Enemy Champion
+                      Opponent Champion
                     </label>
                     <input
                       id="meta-enemy-champion"
@@ -1382,7 +1239,7 @@ export function ClipVaultView({
                             type="button"
                             aria-pressed={active}
                             onClick={() => handleToggleMetaTag(tagOpt.value)}
-                            className={`inline-flex min-h-7 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors active:scale-[0.96] ${
+                            className={`inline-flex min-h-7 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors active:scale-[0.96] ${
                               active
                                 ? "border-hairline-strong bg-surface-3 text-ink"
                                 : "border-hairline bg-canvas text-ink-subtle hover:border-hairline-strong hover:text-ink-muted"
@@ -1401,128 +1258,88 @@ export function ClipVaultView({
                     </div>
                   </div>
 
-                  <div>
-                    <label
-                      htmlFor="meta-clip-title"
-                      className="block text-[11px] font-medium text-ink-muted"
-                    >
-                      Title
-                    </label>
-                    <input
-                      id="meta-clip-title"
-                      type="text"
-                      value={metaTitle}
-                      onChange={(e) => setMetaTitle(e.target.value)}
-                      placeholder="Enter Shorts title…"
-                      className="text-input mt-1 min-h-9 py-1.5 text-[12px]"
-                    />
-                  </div>
+                  <p
+                    className="truncate font-mono text-[11px] text-ink-subtle"
+                    title={selectedClip.suggested_hashtags}
+                  >
+                    {selectedClip.suggested_hashtags}
+                  </p>
 
                   <button
                     type="submit"
                     disabled={isSavingMetadata}
-                    className="button-secondary w-full min-h-9 py-1.5 text-[12px]"
+                    className="button-secondary w-full shrink-0 whitespace-nowrap min-h-9 py-1.5 text-[12px]"
                   >
                     {isSavingMetadata ? (
                       <>
                         <Loader2
-                          className="h-3.5 w-3.5 animate-spin"
+                          className="h-3.5 w-3.5 shrink-0 animate-spin"
                           aria-hidden="true"
                         />
-                        <span>Saving Metadata…</span>
+                        <span>Saving…</span>
                       </>
                     ) : (
                       <>
-                        <Save className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Save Metadata</span>
+                        <Save className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>Save Changes</span>
                       </>
                     )}
                   </button>
                 </form>
 
-                {/* Telemetry Readout Grid */}
-                <div className="linear-card-elevated p-3.5 space-y-2.5">
-                  <span className="block text-[11px] font-medium uppercase tracking-[0.04em] text-ink-tertiary">
-                    Telemetry Readout
-                  </span>
+                {/* Collapsible Technical Telemetry */}
+                <details className="linear-card-elevated group p-3">
+                  <summary className="flex cursor-pointer list-none items-center justify-between text-[11px] font-medium text-ink-muted hover:text-ink">
+                    <span>Technical Details</span>
+                    <ChevronDown
+                      className="h-3.5 w-3.5 text-ink-subtle transition-transform group-open:rotate-180"
+                      aria-hidden="true"
+                    />
+                  </summary>
 
-                  <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-[12px]">
-                    <div>
-                      <dt className="text-ink-subtle">Enemy Champion</dt>
-                      <dd className="mt-0.5 font-medium text-ink">
-                        {selectedClip.enemy_champion?.trim() || "Unassigned"}
-                      </dd>
-                    </div>
+                  <dl className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-2 border-t border-hairline pt-2.5 text-[11px]">
                     <div>
                       <dt className="text-ink-subtle">Min HP %</dt>
-                      <dd className="mt-0.5 tabular-nums font-mono font-medium text-ink">
+                      <dd className="mt-0.5 tabular-nums font-mono text-ink">
                         {selectedClip.min_hp_pct}%
                       </dd>
                     </div>
                     <div>
                       <dt className="text-ink-subtle">Kill Streak</dt>
-                      <dd className="mt-0.5 tabular-nums font-mono font-medium text-ink">
+                      <dd className="mt-0.5 tabular-nums font-mono text-ink">
                         {selectedClip.kill_streak ?? 1}
                       </dd>
                     </div>
                     <div>
-                      <dt className="text-ink-subtle">Recovered</dt>
+                      <dt className="text-ink-subtle">Source</dt>
                       <dd className="mt-0.5 font-medium text-ink">
-                        {selectedClip.is_recovered_from_short ? "Yes" : "No"}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-ink-subtle">Pan Keyframes</dt>
-                      <dd className="mt-0.5 tabular-nums font-mono text-ink-muted">
-                        {selectedClip.pan_keyframes.length}
+                        {selectedClip.is_recovered_from_short
+                          ? "Recovered Short"
+                          : "Live Capture"}
                       </dd>
                     </div>
                     <div>
                       <dt className="text-ink-subtle">Match ID</dt>
-                      <dd className="mt-0.5 truncate font-mono text-[11px] text-ink-muted">
+                      <dd className="mt-0.5 truncate font-mono text-ink-muted">
                         {selectedClip.match_id}
                       </dd>
                     </div>
                   </dl>
-                </div>
+                </details>
               </div>
 
-              {/* Inspector Actions */}
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <button
-                  type="button"
-                  onClick={() => handleCopyMetadata(selectedClip)}
-                  className="button-secondary flex-1"
-                >
-                  {copiedClipId === selectedClip.id ? (
-                    <>
-                      <Check
-                        className="h-3.5 w-3.5 text-success"
-                        aria-hidden="true"
-                      />
-                      <span>Copied</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Copy Title &amp; Tags</span>
-                    </>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onAddToChamber(selectedClip)}
-                  className="button-primary flex-1"
-                >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>
-                    {chamberSlotIndex >= 0
-                      ? `In Slot ${chamberSlotIndex + 1}`
-                      : "Add to Montage"}
-                  </span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => onAddToChamber(selectedClip)}
+                className="button-primary w-full shrink-0 whitespace-nowrap"
+              >
+                <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>
+                  {chamberSlotIndex >= 0
+                    ? `In Montage Slot ${chamberSlotIndex + 1}`
+                    : "Add to Montage"}
+                </span>
+              </button>
             </>
           )}
         </div>

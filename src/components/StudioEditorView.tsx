@@ -50,6 +50,7 @@ interface StudioEditorViewProps {
   availableClips: ClipRecord[];
   musicTracks: MusicTrack[];
   seedClipRequest: { clip: ClipRecord; nonce: number } | null;
+  seedTrackRequest?: { trackId: string; nonce: number } | null;
   defaultGameVolume: number;
   defaultMusicVolume: number;
   defaultWatermarkEnabled: boolean;
@@ -152,6 +153,7 @@ export function StudioEditorView({
   availableClips,
   musicTracks,
   seedClipRequest,
+  seedTrackRequest,
   defaultGameVolume,
   defaultMusicVolume,
   defaultWatermarkEnabled,
@@ -212,6 +214,7 @@ export function StudioEditorView({
   const timelineTrackRef = useRef<HTMLDivElement | null>(null);
   const isScrubbingRef = useRef(false);
   const lastSeedNonceRef = useRef<number | null>(null);
+  const lastTrackSeedNonceRef = useRef<number | null>(null);
 
   const commitProject = useCallback(
     (updater: (prev: EditorProject) => EditorProject) => {
@@ -322,6 +325,20 @@ export function StudioEditorView({
     setIsPlaying(false);
     setExportResult(null);
   }, [seedClipRequest, commitProject]);
+
+  // Handle "Use in Editor" from AudioLibraryView
+  useEffect(() => {
+    if (!seedTrackRequest) return;
+    if (lastTrackSeedNonceRef.current === seedTrackRequest.nonce) return;
+    lastTrackSeedNonceRef.current = seedTrackRequest.nonce;
+
+    commitProject((prev) => ({
+      ...prev,
+      music_track_id: seedTrackRequest.trackId,
+      music_offset_sec: 0,
+    }));
+    setInspectorTab("audio");
+  }, [seedTrackRequest, commitProject]);
 
   // Pause playback when navigating away from Editor tab
   useEffect(() => {
