@@ -261,31 +261,58 @@ const initialMockClips: ClipRecord[] = [
 
 const initialMockTracks: MusicTrack[] = [
   {
-    id: "track-midnight-drift",
-    name: "Midnight Drift (Phonk Brass)",
-    file_path: "/Users/milos-dev/Movies/Clipper/music/midnight_drift.mp3",
+    id: "jnr-track-sniper-pt19",
+    name: "Sniper Montage Pt. 19 Audio",
+    file_path: "/Users/milos-dev/Movies/ClipperJhinLibrary/music/jnr_track_1_sniper_pt19.mp3",
     media_url: null,
-    category: "High Tempo",
-    duration_sec: 94.0,
-    beat_drop_offset_sec: 6.4,
+    category: "Sniper Montage",
+    duration_sec: 39.78,
+    beat_drop_offset_sec: 3.2,
   },
   {
-    id: "track-obsidian-pulse",
-    name: "Obsidian Pulse",
-    file_path: "/Users/milos-dev/Movies/Clipper/music/obsidian_pulse.wav",
+    id: "jnr-track-sniper-pt18",
+    name: "Sniper Montage Pt. 18 Audio",
+    file_path: "/Users/milos-dev/Movies/ClipperJhinLibrary/music/jnr_track_2_sniper_pt18.mp3",
     media_url: null,
-    category: "Dark Synth",
-    duration_sec: 118.5,
-    beat_drop_offset_sec: 8.2,
+    category: "Sniper Montage",
+    duration_sec: 28.15,
+    beat_drop_offset_sec: 2.8,
   },
   {
-    id: "track-low-tide",
-    name: "Low Tide Nocturne",
-    file_path: "/Users/milos-dev/Movies/Clipper/music/low_tide_nocturne.mp3",
+    id: "jnr-track-sniper-pt17",
+    name: "Sniper Montage Pt. 17 Audio",
+    file_path: "/Users/milos-dev/Movies/ClipperJhinLibrary/music/jnr_track_3_sniper_pt17.mp3",
     media_url: null,
-    category: "Chill Trap",
-    duration_sec: 86.2,
-    beat_drop_offset_sec: 4.8,
+    category: "Sniper Montage",
+    duration_sec: 56.13,
+    beat_drop_offset_sec: 4.0,
+  },
+  {
+    id: "jnr-track-sniper-pt16",
+    name: "Sniper Montage Pt. 16 Audio",
+    file_path: "/Users/milos-dev/Movies/ClipperJhinLibrary/music/jnr_track_4_sniper_pt16.mp3",
+    media_url: null,
+    category: "Sniper Montage",
+    duration_sec: 31.13,
+    beat_drop_offset_sec: 3.0,
+  },
+  {
+    id: "jnr-track-cait-1v1",
+    name: "Caitlyn 1v1 Outplay Audio",
+    file_path: "/Users/milos-dev/Movies/ClipperJhinLibrary/music/jnr_track_5_cait_1v1.mp3",
+    media_url: null,
+    category: "1v1 / Duel",
+    duration_sec: 10.94,
+    beat_drop_offset_sec: 2.2,
+  },
+  {
+    id: "jnr-track-chasing-clutch",
+    name: "Chasing Clutch Phonk Audio",
+    file_path: "/Users/milos-dev/Movies/ClipperJhinLibrary/music/jnr_track_6_chasing_clutch.mp3",
+    media_url: null,
+    category: "Low-HP Clutch",
+    duration_sec: 12.61,
+    beat_drop_offset_sec: 2.4,
   },
 ];
 
@@ -438,12 +465,18 @@ export async function retrimClip(
 
 export async function applyClipTemplate(
   clipId: string,
-  editTemplate: EditTemplate
+  editTemplate: EditTemplate,
+  musicTrackId?: string | null,
+  trimStartSec?: number | null,
+  trimEndSec?: number | null
 ): Promise<ClipRecord> {
   if (isTauriRuntime()) {
     return invoke<ClipRecord>("apply_clip_template", {
       clipId,
       editTemplate,
+      musicTrackId: musicTrackId ?? null,
+      trimStartSec: trimStartSec ?? null,
+      trimEndSec: trimEndSec ?? null,
     });
   }
   await delay(320);
@@ -452,6 +485,12 @@ export async function applyClipTemplate(
     throw new Error(`Clip ${clipId} not found`);
   }
   target.edit_template = editTemplate;
+  if (typeof trimStartSec === "number" && Number.isFinite(trimStartSec)) {
+    target.trim_start_sec = Number(trimStartSec.toFixed(1));
+  }
+  if (typeof trimEndSec === "number" && Number.isFinite(trimEndSec)) {
+    target.trim_end_sec = Number(trimEndSec.toFixed(1));
+  }
   emitMockEvent("clip:updated", target);
   return structuredClone(target);
 }
@@ -732,7 +771,49 @@ export async function addMusicTrack(
     beat_drop_offset_sec: 5.5,
   };
   mockStore.musicTracks.push(track);
+  emitMockEvent("tracks:updated", track);
   return structuredClone(track);
+}
+
+export async function extractAudioFromSource(
+  source: string,
+  name: string,
+  category: string
+): Promise<MusicTrack> {
+  if (isTauriRuntime()) {
+    return invoke<MusicTrack>("extract_audio_from_source", {
+      source,
+      name,
+      category,
+    });
+  }
+  await delay(380);
+  const cleanSource = source.trim();
+  const baseName =
+    name.trim() ||
+    cleanSource.split("/").pop()?.replace(/\.[^/.]+$/, "") ||
+    "Extracted Audio Track";
+  const track: MusicTrack = {
+    id: `jnr-track-ext-${Date.now()}`,
+    name: baseName,
+    file_path: `/Users/milos-dev/Movies/ClipperJhinLibrary/music/ext_${Date.now()}.mp3`,
+    media_url: null,
+    category: category.trim() || "Extracted",
+    duration_sec: 28.4,
+    beat_drop_offset_sec: 2.6,
+  };
+  mockStore.musicTracks.unshift(track);
+  emitMockEvent("tracks:updated", track);
+  return structuredClone(track);
+}
+
+export async function deleteMusicTrack(trackId: string): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke<void>("delete_music_track", { trackId });
+  }
+  await delay(140);
+  mockStore.musicTracks = mockStore.musicTracks.filter((t) => t.id !== trackId);
+  emitMockEvent("tracks:updated", trackId);
 }
 
 export async function updateSettings(
@@ -1061,6 +1142,7 @@ export async function subscribeToStudioEvents(
     "clip:created",
     "clip:updated",
     "montage:rendered",
+    "tracks:updated",
     "simulation:progress",
   ];
   const unlisteners = await Promise.all(

@@ -27,7 +27,7 @@ export function TopCommandBar({
           type="button"
           onClick={onOpenMobileNav}
           aria-label="Open studio navigation"
-          className="button-tertiary lg:hidden min-h-10 w-10 p-0"
+          className="inline-flex min-h-10 w-10 shrink-0 items-center justify-center rounded-md text-ink-subtle transition-colors hover:bg-surface-2 hover:text-ink lg:hidden"
         >
           <Menu className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -36,7 +36,7 @@ export function TopCommandBar({
           <h1 className="truncate text-[15px] font-semibold tracking-[-0.02em] text-ink">
             {activeTabDef.id === "editor" ? "Studio Editor" : activeTabDef.label}
           </h1>
-          <span className="hidden truncate text-[12px] text-ink-subtle sm:inline tabular-nums">
+          <span className="hidden truncate text-[12px] text-ink-subtle tabular-nums sm:inline">
             {itemCountLabel}
           </span>
         </div>
@@ -46,21 +46,21 @@ export function TopCommandBar({
         <button
           type="button"
           onClick={onOpenImport}
-          className="button-secondary hidden sm:inline-flex"
+          className="button-secondary hidden shrink-0 whitespace-nowrap sm:inline-flex"
         >
-          <Download className="h-3.5 w-3.5 text-ink-subtle" aria-hidden="true" />
-          <span>Import Short / URL</span>
+          <Download className="h-3.5 w-3.5 shrink-0 text-ink-subtle" aria-hidden="true" />
+          <span>Import Short</span>
         </button>
 
         <button
           type="button"
           onClick={onSimulateMatch}
           disabled={isSimulating}
-          className="button-primary min-w-[148px]"
+          className="button-primary shrink-0 whitespace-nowrap min-w-[144px]"
         >
           {isSimulating ? (
             <>
-              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
               <span className="tabular-nums truncate max-w-[180px]">
                 {simulationStage || "Simulating…"}
               </span>
@@ -68,7 +68,7 @@ export function TopCommandBar({
           ) : (
             <>
               <Play
-                className="h-3.5 w-3.5 translate-x-[0.5px] fill-current"
+                className="h-3.5 w-3.5 shrink-0 translate-x-[0.5px] fill-current"
                 aria-hidden="true"
               />
               <span>Simulate Match</span>

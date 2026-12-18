@@ -1,8 +1,14 @@
 import { useRef } from "react";
-import { Film, Layers, Scissors, Sliders, Tv, X } from "lucide-react";
+import { Disc3, Film, Layers, Scissors, Sliders, Tv, X } from "lucide-react";
 import type { DashboardState } from "../types/contracts";
 
-export type StudioTabId = "clips" | "editor" | "chamber" | "obs" | "settings";
+export type StudioTabId =
+  | "clips"
+  | "editor"
+  | "audio"
+  | "chamber"
+  | "obs"
+  | "settings";
 
 export interface StudioTabDef {
   id: StudioTabId;
@@ -11,22 +17,23 @@ export interface StudioTabDef {
 }
 
 export const STUDIO_TABS: StudioTabDef[] = [
-  { id: "clips", label: "Clips", subtitle: "9:16 trim & recovery vault" },
+  { id: "clips", label: "Clips", subtitle: "9:16 trim & publish" },
   {
     id: "editor",
     label: "Editor",
-    subtitle: "Studio Editor · Multi-track NLE & GPU 9:16 export",
+    subtitle: "Multi-track timeline & export",
   },
+  { id: "audio", label: "Audio", subtitle: "Extracted tracks & music bed" },
   { id: "chamber", label: "Montages", subtitle: "4-slot rapid-cut builder" },
   {
     id: "obs",
-    label: "OBS & Overlays",
-    subtitle: "WebSocket & live browser source",
+    label: "Overlays",
+    subtitle: "Stream skin theme & scene cuts",
   },
   {
     id: "settings",
-    label: "Audio & Settings",
-    subtitle: "Track locker, mix & capture",
+    label: "Settings",
+    subtitle: "Audio mix & app paths",
   },
 ];
 
@@ -34,6 +41,7 @@ interface SidebarNavProps {
   activeTab: StudioTabId;
   dashboard: DashboardState;
   chamberCount: number;
+  musicTracksCount: number;
   isPreviewMock: boolean;
   mobileOpen: boolean;
   onSelectTab: (tab: StudioTabId) => void;
@@ -44,6 +52,7 @@ export function SidebarNav({
   activeTab,
   dashboard,
   chamberCount,
+  musicTracksCount,
   isPreviewMock,
   mobileOpen,
   onSelectTab,
@@ -52,12 +61,13 @@ export function SidebarNav({
   const tabRefs = useRef<Record<StudioTabId, HTMLButtonElement | null>>({
     clips: null,
     editor: null,
+    audio: null,
     chamber: null,
     obs: null,
     settings: null,
   });
 
-  const { overlay, settings } = dashboard;
+  const { overlay } = dashboard;
 
   const handleTabKeyDown = (
     e: React.KeyboardEvent<HTMLButtonElement>,
@@ -88,6 +98,8 @@ export function SidebarNav({
         return <Film className="h-4 w-4 shrink-0" aria-hidden="true" />;
       case "editor":
         return <Scissors className="h-4 w-4 shrink-0" aria-hidden="true" />;
+      case "audio":
+        return <Disc3 className="h-4 w-4 shrink-0" aria-hidden="true" />;
       case "chamber":
         return <Layers className="h-4 w-4 shrink-0" aria-hidden="true" />;
       case "obs":
@@ -103,7 +115,7 @@ export function SidebarNav({
         {/* Brand Header */}
         <div className="flex items-center justify-between gap-2 px-1.5 pt-1">
           <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm bg-surface-1 border border-hairline">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border border-hairline bg-surface-1">
               <svg
                 width="16"
                 height="16"
@@ -125,15 +137,13 @@ export function SidebarNav({
                 />
               </svg>
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="text-[14px] font-semibold tracking-[-0.02em] text-ink">
-                  Clipper
-                </span>
-                <span className="rounded-xs border border-hairline bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-ink-subtle">
-                  @jnrgames1
-                </span>
-              </div>
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="text-[14px] font-semibold tracking-[-0.02em] text-ink">
+                Clipper
+              </span>
+              <span className="rounded-xs border border-hairline bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-ink-subtle">
+                @jnrgames1
+              </span>
             </div>
           </div>
 
@@ -141,7 +151,7 @@ export function SidebarNav({
             type="button"
             onClick={onCloseMobile}
             aria-label="Close navigation menu"
-            className="button-tertiary lg:hidden min-h-10 w-10 p-0"
+            className="inline-flex min-h-10 w-10 shrink-0 items-center justify-center rounded-md text-ink-subtle transition-colors hover:bg-surface-2 hover:text-ink lg:hidden"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -176,7 +186,7 @@ export function SidebarNav({
                   onKeyDown={(e) => handleTabKeyDown(e, idx)}
                   className={`relative flex min-h-10 w-full items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-[13px] font-medium transition-colors active:scale-[0.98] ${
                     isSelected
-                      ? "bg-surface-2 text-ink border border-hairline-strong"
+                      ? "border border-hairline-strong bg-surface-2 text-ink"
                       : "border border-transparent text-ink-subtle hover:bg-surface-1 hover:text-ink-muted"
                   }`}
                 >
@@ -197,9 +207,9 @@ export function SidebarNav({
                     </span>
                   )}
 
-                  {tab.id === "editor" && (
-                    <span className="rounded-xs bg-surface-3 px-1.5 py-0.5 text-[10px] font-medium text-ink-subtle">
-                      NLE
+                  {tab.id === "audio" && (
+                    <span className="tabular-nums rounded-xs bg-surface-3 px-1.5 py-0.5 text-[11px] font-medium text-ink-muted">
+                      {musicTracksCount}
                     </span>
                   )}
 
@@ -207,7 +217,7 @@ export function SidebarNav({
                     <span
                       className={`tabular-nums rounded-xs px-1.5 py-0.5 text-[11px] font-medium ${
                         chamberCount >= 4
-                          ? "bg-surface-3 text-primary border border-hairline-strong"
+                          ? "border border-hairline-strong bg-surface-3 text-primary"
                           : "bg-surface-3 text-ink-muted"
                       }`}
                     >
@@ -232,100 +242,50 @@ export function SidebarNav({
         </nav>
       </div>
 
-      {/* Bottom Compact Telemetry Dock */}
-      <div className="space-y-2.5">
+      {/* Bottom Minimal Connection Status Dock */}
+      <div className="space-y-2">
         {isPreviewMock && (
           <div className="rounded-md border border-hairline bg-surface-1 px-2.5 py-1.5 text-[11px] text-ink-subtle">
             Browser preview mode
           </div>
         )}
 
-        <div className="linear-card p-3 space-y-2.5">
-          <div className="flex items-center justify-between text-[11px] font-medium uppercase tracking-[0.04em] text-ink-tertiary">
-            <span>Telemetry</span>
-            <span className="tabular-nums font-mono text-[10px] text-ink-subtle">
-              {overlay.active_champion || "League"}
+        <div className="linear-card space-y-2 p-3 text-[12px]">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-2 text-ink-muted">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  overlay.riot_connected ? "bg-success" : "bg-ink-tertiary"
+                }`}
+                aria-hidden="true"
+              />
+              <span>League Client</span>
+            </span>
+            <span className="text-[11px] text-ink-subtle">
+              {overlay.riot_connected ? "Live" : "Standby"}
             </span>
           </div>
 
-          <div className="space-y-1.5 text-[12px]">
-            {/* Riot Live Client */}
-            <div
-              className="flex items-center justify-between gap-2"
-              title={`Riot Live Client (${settings.riot_base_url})`}
-            >
-              <span className="flex items-center gap-2 text-ink-muted">
-                <span
-                  className={`h-2 w-2 rounded-full ${
-                    overlay.riot_connected ? "bg-success" : "bg-ink-tertiary"
-                  }`}
-                  aria-hidden="true"
-                />
-                <span>Riot Client</span>
-              </span>
-              <span className="tabular-nums font-mono text-[11px] text-ink-subtle">
-                :2999
-              </span>
-            </div>
-
-            {/* OBS WebSocket */}
-            <div
-              className="flex items-center justify-between gap-2"
-              title={`OBS WebSocket (ws://${settings.obs_host}:${settings.obs_port})`}
-            >
-              <span className="flex items-center gap-2 text-ink-muted">
-                <span
-                  className={`h-2 w-2 rounded-full ${
-                    overlay.obs_connected ? "bg-success" : "bg-ink-tertiary"
-                  }`}
-                  aria-hidden="true"
-                />
-                <span>OBS Socket</span>
-              </span>
-              <span className="flex items-center gap-1.5">
-                {overlay.obs_recording && (
-                  <span className="rounded-xs bg-surface-3 border border-hairline-strong px-1 py-0.5 font-mono text-[10px] font-medium text-ink">
-                    REC
-                  </span>
-                )}
-                <span className="tabular-nums font-mono text-[11px] text-ink-subtle">
-                  :{settings.obs_port}
-                </span>
-              </span>
-            </div>
-          </div>
-
-          {/* Encoder & Session KDA */}
-          <div className="border-t border-hairline pt-2 space-y-1.5">
-            <div className="flex items-center justify-between gap-2 text-[11px]">
-              <span className="text-ink-subtle">Encoder</span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-2 text-ink-muted">
               <span
-                className="max-w-[124px] truncate font-mono text-[11px] text-ink-muted"
-                title={dashboard.ffmpeg_encoder}
-              >
-                {dashboard.ffmpeg_encoder}
+                className={`h-2 w-2 rounded-full ${
+                  overlay.obs_connected ? "bg-success" : "bg-ink-tertiary"
+                }`}
+                aria-hidden="true"
+              />
+              <span>OBS Studio</span>
+            </span>
+            <span className="flex items-center gap-1.5">
+              {overlay.obs_recording && (
+                <span className="rounded-xs border border-hairline-strong bg-surface-3 px-1 py-0.5 font-mono text-[10px] font-medium text-ink">
+                  REC
+                </span>
+              )}
+              <span className="text-[11px] text-ink-subtle">
+                {overlay.obs_connected ? "Ready" : "Offline"}
               </span>
-            </div>
-
-            <div className="flex items-center justify-between gap-2 text-[11px]">
-              <span className="text-ink-subtle">Proxy</span>
-              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-ink-muted">
-                <span
-                  className="h-1.5 w-1.5 rounded-full bg-success"
-                  aria-hidden="true"
-                />
-                <span>Low-CPU Ready</span>
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between gap-2 text-[11px]">
-              <span className="text-ink-subtle">Session</span>
-              <span className="tabular-nums font-mono text-ink-muted">
-                {overlay.current_kills}/{overlay.current_deaths}/
-                {overlay.current_assists} · {overlay.session_wins}W-
-                {overlay.session_losses}L
-              </span>
-            </div>
+            </span>
           </div>
         </div>
       </div>
@@ -334,25 +294,22 @@ export function SidebarNav({
 
   return (
     <>
-      {/* Desktop Fixed Rail */}
-      <aside className="hidden lg:block lg:w-[228px] lg:shrink-0 lg:border-r lg:border-hairline lg:bg-canvas">
-        <div className="sticky top-0 h-screen overflow-y-auto">
-          {railContent}
-        </div>
+      <aside className="hidden w-[224px] shrink-0 border-r border-hairline lg:block">
+        <div className="sticky top-0 h-screen">{railContent}</div>
       </aside>
 
-      {/* Mobile / Tablet Slide-over Drawer */}
       {mobileOpen && (
-        <div className="fixed inset-0 z-40 flex lg:hidden">
+        <div
+          className="fixed inset-0 z-40 flex lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Studio navigation drawer"
+        >
           <div
             className="fixed inset-0 bg-canvas/80 backdrop-blur-xs"
-            aria-hidden="true"
             onClick={onCloseMobile}
           />
-          <aside
-            aria-label="Mobile navigation drawer"
-            className="relative z-10 h-full w-[248px] border-r border-hairline bg-canvas"
-          >
+          <aside className="relative z-10 h-full w-[240px] border-r border-hairline bg-canvas">
             {railContent}
           </aside>
         </div>
