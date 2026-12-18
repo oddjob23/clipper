@@ -61,6 +61,19 @@ async fn import_edited_shorts(
 }
 
 #[tauri::command]
+async fn import_youtube_short(
+    state: State<'_, AppState>,
+    url: String,
+    split_montage_cuts: bool,
+) -> Result<Vec<RecoveredShortImportResult>, String> {
+    state
+        .coordinator
+        .import_youtube_short(&url, split_montage_cuts)
+        .await
+        .map_err(to_cmd_err)
+}
+
+#[tauri::command]
 async fn run_demo_recover_edited_montage(
     state: State<'_, AppState>,
 ) -> Result<Vec<RecoveredShortImportResult>, String> {
@@ -221,6 +234,7 @@ pub fn run() {
             list_clips,
             retrim_clip,
             import_edited_shorts,
+            import_youtube_short,
             run_demo_recover_edited_montage,
             build_sniper_montage,
             list_montages,
