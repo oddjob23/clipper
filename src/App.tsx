@@ -204,10 +204,10 @@ export function App() {
       if (!active) return;
       if (eventName === "simulation:progress") {
         const progress = (payload ?? {}) as SimulationProgressPayload;
-        if (progress.stage) {
-          setSimulationStage(progress.stage);
-        } else if (progress.detail) {
+        if (progress.detail) {
           setSimulationStage(progress.detail);
+        } else if (progress.stage) {
+          setSimulationStage(progress.stage);
         }
       } else if (
         eventName === "dashboard:updated" ||
@@ -216,7 +216,8 @@ export function App() {
         void refreshDashboard();
       } else if (
         eventName === "clip:created" ||
-        eventName === "clip:updated"
+        eventName === "clip:updated" ||
+        eventName === "clip:deleted"
       ) {
         void refreshClips();
         void refreshDashboard();
@@ -584,6 +585,9 @@ export function App() {
               defaultGameVolume={dashboard.settings.game_audio_volume}
               defaultMusicVolume={dashboard.settings.music_audio_volume}
               defaultWatermarkEnabled={dashboard.settings.watermark_enabled}
+              onClipsUpdated={async () => {
+                await Promise.all([refreshClips(), refreshDashboard()]);
+              }}
               onNotify={notify}
               onGoToVault={() => setActiveTab("clips")}
             />

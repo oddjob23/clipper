@@ -339,7 +339,11 @@ pub struct OverlayState {
     pub current_deaths: u32,
     pub current_assists: u32,
     pub curtain_call_snipes_today: u32,
+    #[serde(default = "default_true")]
+    pub show_hud_pill: bool,
     pub show_minimap_cover: bool,
+    #[serde(default = "default_true")]
+    pub show_queue_reel: bool,
     pub queue_reel_urls: Vec<String>,
     pub last_alert: Option<OverlayAlert>,
 }
@@ -365,7 +369,9 @@ impl Default for OverlayState {
             current_deaths: 0,
             current_assists: 0,
             curtain_call_snipes_today: 0,
+            show_hud_pill: true,
             show_minimap_cover: true,
+            show_queue_reel: true,
             queue_reel_urls: Vec::new(),
             last_alert: None,
         }

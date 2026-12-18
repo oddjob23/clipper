@@ -1565,6 +1565,7 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
   <script>
     (function () {
       const hudTextEl = document.getElementById("hud-text");
+      const hudPill = document.getElementById("hud-pill");
       const hudEmblemImg = document.getElementById("hud-emblem-img");
       const minimapBgImg = document.getElementById("minimap-bg");
       const alertWrapper = document.getElementById("alert-wrapper");
@@ -1781,11 +1782,16 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
           '<span class="hud-sep"></span>' +
           '<span class="hud-metric"><span class="hud-metric-label">W-L</span><span class="hud-metric-val cyan">' + wins + 'W - ' + losses + 'L</span></span>';
 
+        if (hudPill) {
+          hudPill.style.display = state.show_hud_pill === false ? "none" : "";
+        }
+
         const showMinimap = Boolean(state.in_active_match) && Boolean(state.show_minimap_cover);
         minimapCover.classList.toggle("visible", showMinimap);
 
         const urls = Array.isArray(state.queue_reel_urls) ? state.queue_reel_urls : [];
-        const shouldShowReel = !state.in_active_match && urls.length > 0;
+        const shouldShowReel =
+          state.show_queue_reel !== false && !state.in_active_match && urls.length > 0;
 
         if (shouldShowReel) {
           const changed = !arraysEqual(currentUrls, urls);

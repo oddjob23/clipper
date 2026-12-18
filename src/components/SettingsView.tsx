@@ -2,13 +2,14 @@ import { useEffect, useState } from "react";
 import {
   ChevronDown,
   Download,
+  FolderOpen,
   Loader2,
   RefreshCw,
   Save,
   Sliders,
   Volume2,
 } from "lucide-react";
-import { updateSettings } from "../lib/bridge";
+import { openPathInExplorer, updateSettings } from "../lib/bridge";
 import type { AppSettings } from "../types/contracts";
 
 interface SettingsViewProps {
@@ -353,18 +354,34 @@ export function SettingsView({
                 >
                   Library Folder
                 </label>
-                <input
-                  id="library-dir-input"
-                  type="text"
-                  value={draft.library_dir}
-                  onChange={(e) =>
-                    setDraft((prev) => ({
-                      ...prev,
-                      library_dir: e.target.value,
-                    }))
-                  }
-                  className="text-input mt-1.5 font-mono text-[12px]"
-                />
+                <div className="mt-1.5 flex items-center gap-2">
+                  <input
+                    id="library-dir-input"
+                    type="text"
+                    readOnly
+                    value={draft.library_dir}
+                    className="text-input flex-1 cursor-default font-mono text-[12px] text-ink-muted"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void openPathInExplorer(draft.library_dir).catch((err) =>
+                        onNotify(
+                          err instanceof Error
+                            ? err.message
+                            : "Could not open Library folder."
+                        )
+                      )
+                    }
+                    className="button-secondary min-h-9 shrink-0 whitespace-nowrap px-3 text-[12px]"
+                  >
+                    <FolderOpen
+                      className="h-3.5 w-3.5 shrink-0 text-ink-subtle"
+                      aria-hidden="true"
+                    />
+                    <span>Open Folder</span>
+                  </button>
+                </div>
               </div>
 
               <div className="sm:col-span-2">

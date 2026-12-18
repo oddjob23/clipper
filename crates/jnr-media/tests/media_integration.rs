@@ -456,4 +456,60 @@ async fn end_to_end_media_vision_render_montage_and_recovery() {
     let cover2_info = sidecar.probe_media(&cover_16x9).await.expect("probe 16:9 cover PNG");
     assert_eq!(cover2_info.width, 1920);
     assert_eq!(cover2_info.height, 1080);
+
+    // 12. Verify proxy keeps AAC audio + FullBleed with ShakeImpact & ZoomPunch stays exact 1080x1920.
+    let proxy_with_audio = root.join("duel_proxy_v2.mp4");
+    let proxy_info = StudioEditorEngine::generate_edit_proxy(&sidecar, &duel_slice, &proxy_with_audio)
+        .await
+        .expect("generate edit proxy with audio");
+    assert!(proxy_info.has_audio, "edit proxy must preserve source audio stream");
+
+    let full_bleed_out = root.join("editor_full_bleed_fx.mp4");
+    let full_bleed_tmp = root.join("editor_full_bleed_tmp");
+    let full_bleed_project = EditorProject {
+        title: "FullBleed Shake + ZoomPunch Check".to_string(),
+        segments: vec![
+            EditorSegment {
+                id: "fb-1".to_string(),
+                clip_id: "c1".to_string(),
+                source_path: duel_slice.to_string_lossy().to_string(),
+                in_sec: 0.2,
+                out_sec: 2.0,
+                speed: 1.0,
+                fx: EditorSegmentFx::ShakeImpact,
+                pan_x_norm: 0.50,
+            },
+            EditorSegment {
+                id: "fb-2".to_string(),
+                clip_id: "c2".to_string(),
+                source_path: ult_slice.to_string_lossy().to_string(),
+                in_sec: 0.2,
+                out_sec: 2.0,
+                speed: 1.0,
+                fx: EditorSegmentFx::ZoomPunch,
+                pan_x_norm: 0.45,
+            },
+        ],
+        captions: Vec::new(),
+        music_track_id: None,
+        music_offset_sec: 0.0,
+        audio_stream_index: None,
+        game_audio_volume: 1.0,
+        music_audio_volume: 0.0,
+        fade_out_music: true,
+        aspect_mode: EditorAspectMode::FullBleed,
+        watermark_enabled: false,
+    };
+    StudioEditorEngine::render_editor_project(
+        &sidecar,
+        &full_bleed_project,
+        None,
+        &full_bleed_out,
+        &full_bleed_tmp,
+    )
+    .await
+    .expect("render FullBleed ShakeImpact + ZoomPunch");
+    let fb_info = sidecar.probe_media(&full_bleed_out).await.expect("probe FullBleed FX output");
+    assert_eq!(fb_info.width, 1080, "FullBleed ShakeImpact/ZoomPunch width must be 1080");
+    assert_eq!(fb_info.height, 1920, "FullBleed ShakeImpact/ZoomPunch height must be 1920");
 }

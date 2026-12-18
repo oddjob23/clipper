@@ -33,6 +33,7 @@ import {
   isTauriRuntime,
   listObsScenes,
   replayFlightRecording,
+  setObsOverlayVisible,
   setOverlayPreviewMode,
   setOverlayTheme,
   triggerInstantReplay,
@@ -414,10 +415,37 @@ export function ObsOverlaysView({
     }
   };
 
+  const [isTogglingObsVisibility, setIsTogglingObsVisibility] = useState(false);
+  const [obsSourceVisible, setObsSourceVisible] = useState(true);
+
+  const handleToggleObsOverlayVisible = async () => {
+    setIsTogglingObsVisibility(true);
+    const nextVisible = !obsSourceVisible;
+    try {
+      const status = await setObsOverlayVisible(nextVisible);
+      setObsSourceVisible(nextVisible);
+      await onRefreshDashboard();
+      onNotify(status.message);
+    } catch (err) {
+      onNotify(
+        err instanceof Error
+          ? err.message
+          : "Failed toggling OBS overlay source."
+      );
+    } finally {
+      setIsTogglingObsVisibility(false);
+    }
+  };
+
   const handleToggleMatchMode = async () => {
     try {
       const nextActive = !overlay.in_active_match;
-      await setOverlayPreviewMode(nextActive, overlay.show_minimap_cover);
+      await setOverlayPreviewMode(
+        nextActive,
+        overlay.show_minimap_cover,
+        overlay.show_hud_pill,
+        overlay.show_queue_reel
+      );
       await onRefreshDashboard();
       onNotify(
         nextActive
@@ -434,12 +462,53 @@ export function ObsOverlaysView({
   const handleToggleMinimapCover = async () => {
     try {
       const nextCover = !overlay.show_minimap_cover;
-      await setOverlayPreviewMode(overlay.in_active_match, nextCover);
+      await setOverlayPreviewMode(
+        overlay.in_active_match,
+        nextCover,
+        overlay.show_hud_pill,
+        overlay.show_queue_reel
+      );
       await onRefreshDashboard();
       onNotify(nextCover ? "Minimap shield enabled." : "Minimap shield hidden.");
     } catch (err) {
       onNotify(
         err instanceof Error ? err.message : "Failed to toggle minimap shield."
+      );
+    }
+  };
+
+  const handleToggleHudPill = async () => {
+    try {
+      const nextHud = !(overlay.show_hud_pill ?? true);
+      await setOverlayPreviewMode(
+        overlay.in_active_match,
+        overlay.show_minimap_cover,
+        nextHud,
+        overlay.show_queue_reel
+      );
+      await onRefreshDashboard();
+      onNotify(nextHud ? "HUD Banner enabled." : "HUD Banner hidden.");
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : "Failed to toggle HUD banner."
+      );
+    }
+  };
+
+  const handleToggleQueueReel = async () => {
+    try {
+      const nextReel = !(overlay.show_queue_reel ?? true);
+      await setOverlayPreviewMode(
+        overlay.in_active_match,
+        overlay.show_minimap_cover,
+        overlay.show_hud_pill,
+        nextReel
+      );
+      await onRefreshDashboard();
+      onNotify(nextReel ? "Queue Reel enabled." : "Queue Reel hidden.");
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : "Failed to toggle Queue Reel."
       );
     }
   };
@@ -473,7 +542,7 @@ export function ObsOverlaysView({
     try {
       await replayFlightRecording(path);
       await onRefreshDashboard();
-      onNotify(`Replayed flight recording: ${path.split("/").pop() ?? path}`);
+      onNotify(`Replayed flight recording: ${path.split(/[/\\]/).pop() ?? path}`);
     } catch (err) {
       onNotify(
         err instanceof Error
@@ -589,6 +658,26 @@ export function ObsOverlaysView({
                   <Layers className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 )}
                 <span>Inject Overlay</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleToggleObsOverlayVisible}
+                disabled={isTogglingObsVisibility}
+                className="button-secondary shrink-0 whitespace-nowrap"
+              >
+                {obsSourceVisible ? (
+                  <EyeOff
+                    className="h-3.5 w-3.5 shrink-0 text-ink-subtle"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Eye
+                    className="h-3.5 w-3.5 shrink-0 text-ink-subtle"
+                    aria-hidden="true"
+                  />
+                )}
+                <span>{obsSourceVisible ? "Hide in OBS" : "Show in OBS"}</span>
               </button>
             </div>
           </div>
@@ -1294,12 +1383,12 @@ export function ObsOverlaysView({
               <button
                 type="button"
                 onClick={handleToggleMinimapCover}
-                className="button-secondary px-3 text-[12px]"
+                className="button-secondary shrink-0 whitespace-nowrap px-3 text-[12px]"
               >
                 {overlay.show_minimap_cover ? (
                   <>
                     <EyeOff
-                      className="h-3.5 w-3.5 text-ink-subtle"
+                      className="h-3.5 w-3.5 shrink-0 text-ink-subtle"
                       aria-hidden="true"
                     />
                     <span>Toggle Minimap Shield</span>
@@ -1307,12 +1396,58 @@ export function ObsOverlaysView({
                 ) : (
                   <>
                     <Eye
-                      className="h-3.5 w-3.5 text-ink-subtle"
+                      className="h-3.5 w-3.5 shrink-0 text-ink-subtle"
                       aria-hidden="true"
                     />
                     <span>Toggle Minimap Shield</span>
                   </>
                 )}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleToggleHudPill}
+                className="button-secondary shrink-0 whitespace-nowrap px-3 text-[12px]"
+              >
+                {overlay.show_hud_pill ?? true ? (
+                  <EyeOff
+                    className="h-3.5 w-3.5 shrink-0 text-ink-subtle"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Eye
+                    className="h-3.5 w-3.5 shrink-0 text-ink-subtle"
+                    aria-hidden="true"
+                  />
+                )}
+                <span>
+                  {overlay.show_hud_pill ?? true
+                    ? "Hide HUD Banner"
+                    : "Show HUD Banner"}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleToggleQueueReel}
+                className="button-secondary shrink-0 whitespace-nowrap px-3 text-[12px]"
+              >
+                {overlay.show_queue_reel ?? true ? (
+                  <EyeOff
+                    className="h-3.5 w-3.5 shrink-0 text-ink-subtle"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Eye
+                    className="h-3.5 w-3.5 shrink-0 text-ink-subtle"
+                    aria-hidden="true"
+                  />
+                )}
+                <span>
+                  {overlay.show_queue_reel ?? true
+                    ? "Hide Queue Reel"
+                    : "Show Queue Reel"}
+                </span>
               </button>
             </div>
           </div>

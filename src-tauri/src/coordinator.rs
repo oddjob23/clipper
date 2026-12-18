@@ -16,10 +16,11 @@ use jnr_riot::{
 use jnr_storage::{new_overlay_alert, OverlayServer, OverlayServerHandle, StorageDb};
 use jnr_types::{
     AppSettings, AudioWaveformPeaks, CandidateEvent, ClipFilter, ClipRecord, CoverExportResult,
-    DashboardState, DemoSimResult, EditTemplate, EditorExportResult, EditorProject, MontageRecord,
-    MontageRequest, MusicTrack, ObsStatus, OverlayInstantReplay, OverlaySkinTheme, OverlayState,
-    OverlayTransition, PlayTag, ProxyMediaResult, RecoveredShortImportResult, RiotLifecycleEvent,
-    StreamChapter, StreamChaptersResult,
+    DashboardState, DemoSimResult, EditTemplate, EditorAspectMode, EditorExportResult,
+    EditorProject, EditorSegment, EditorSegmentFx, MontageRecord, MontageRequest, MusicTrack,
+    ObsStatus, OverlayInstantReplay, OverlaySkinTheme, OverlayState, OverlayTransition, PlayTag,
+    ProxyMediaResult, RecoveredShortImportResult, RiotLifecycleEvent, StreamChapter,
+    StreamChaptersResult,
 };
 use parking_lot::Mutex;
 use tokio::sync::mpsc;
@@ -362,7 +363,7 @@ impl StudioCoordinator {
             edit_template: clip.edit_template,
         };
 
-        let rendered_dur =
+        let _rendered_dur =
             MediaRenderer::render_single_short(&self.sidecar, &raw_path, &short_path, &opts).await?;
         let cache_bust = unix_ms();
         let media_url = format!("{}?v={cache_bust}", self.overlay.media_url_for(&short_rel));
@@ -373,7 +374,7 @@ impl StudioCoordinator {
             safe_end,
             Some(&short_path.to_string_lossy()),
             Some(&media_url),
-            rendered_dur,
+            raw_info.duration_sec,
         )?;
 
         self.refresh_queue_reel_urls()?;
@@ -381,6 +382,7 @@ impl StudioCoordinator {
             .db
             .get_clip(clip_id)?
             .context("clip vanished after retrim")?;
+        let updated = rebase_clip_urls(&self.overlay.base_url(), updated);
         self.emit_event("clip:updated", &updated);
         self.emit_overlay_and_dashboard();
         Ok(updated)
@@ -477,11 +479,13 @@ impl StudioCoordinator {
             edit_template,
         };
 
-        let rendered_dur =
+        let _rendered_dur =
             MediaRenderer::render_single_short(&self.sidecar, &raw_path, &short_path, &opts).await?;
         let cache_bust = unix_ms();
         let media_url = format!("{}?v={cache_bust}", self.overlay.media_url_for(&short_rel));
 
+        self.db
+            .update_clip_preserve_audio(clip_id, preserve_original_audio)?;
         if trim_start_sec.is_some() || trim_end_sec.is_some() {
             self.db.update_clip_trim(
                 clip_id,
@@ -489,7 +493,7 @@ impl StudioCoordinator {
                 safe_end,
                 Some(&short_path.to_string_lossy()),
                 Some(&media_url),
-                rendered_dur,
+                raw_info.duration_sec,
             )?;
         }
         self.db.update_clip_template(
@@ -497,7 +501,7 @@ impl StudioCoordinator {
             edit_template,
             Some(&short_path.to_string_lossy()),
             Some(&media_url),
-            rendered_dur,
+            raw_info.duration_sec,
         )?;
 
         self.refresh_queue_reel_urls()?;
@@ -671,6 +675,169 @@ impl StudioCoordinator {
         Ok(results)
     }
 
+    /// Imports raw 16:9 gameplay MP4/MOV/MKV files directly into the Clip Library without pre-cropping.
+    pub async fn import_raw_clips(&self, paths: Vec<String>) -> Result<Vec<ClipRecord>> {
+        let mut created = Vec::new();
+        let base_url = self.overlay.base_url();
+
+        for raw_src in paths {
+            let trimmed = raw_src.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let src_path = PathBuf::from(trimmed);
+            if !src_path.is_file() {
+                bail!("gameplay video file does not exist: {}", src_path.display());
+            }
+
+            let info = self.sidecar.probe_media(&src_path).await?;
+            let clip_id = format!("clip_{}", &Uuid::new_v4().simple().to_string()[..10]);
+            let ext = src_path
+                .extension()
+                .and_then(|s| s.to_str())
+                .filter(|s| !s.is_empty() && s.len() <= 8)
+                .unwrap_or("mp4");
+            let raw_rel = format!("raw/{clip_id}.{ext}");
+            let raw_dest = self.library_dir.join(&raw_rel);
+            tokio::fs::copy(&src_path, &raw_dest)
+                .await
+                .with_context(|| format!("failed copying raw clip into {}", raw_dest.display()))?;
+
+            let dur = info.duration_sec.max(0.5);
+            let thumb_rel = format!("thumbs/{clip_id}.png");
+            let thumb_path = self.library_dir.join(&thumb_rel);
+            MediaRenderer::extract_thumbnail(
+                &self.sidecar,
+                &raw_dest,
+                (dur * 0.35).clamp(0.1, 3.0),
+                &thumb_path,
+            )
+            .await?;
+
+            let title = src_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("Imported Gameplay Clip")
+                .to_string();
+
+            let clip = ClipRecord {
+                id: clip_id,
+                match_id: "IMPORTED_RAW".to_string(),
+                created_at: Utc::now().to_rfc3339(),
+                tags: Vec::new(),
+                enemy_champion: None,
+                kill_streak: None,
+                min_hp_pct: 100.0,
+                raw_clip_path: raw_dest.to_string_lossy().to_string(),
+                rendered_short_path: None,
+                rendered_media_url: None,
+                raw_media_url: Some(self.overlay.media_url_for(&raw_rel)),
+                thumbnail_url: Some(self.overlay.media_url_for(&thumb_rel)),
+                duration_sec: dur,
+                trim_start_sec: 0.0,
+                trim_end_sec: dur,
+                pan_keyframes: Vec::new(),
+                suggested_title: title,
+                suggested_hashtags: "#LeagueOfLegends #Jhin #LoLShorts".to_string(),
+                used_in_short: false,
+                used_in_montage_id: None,
+                is_recovered_from_short: false,
+                preserve_original_audio: true,
+                edit_template: EditTemplate::JnrSignature,
+            };
+
+            self.db.upsert_clip(&clip)?;
+            let rebased = rebase_clip_urls(&base_url, clip);
+            self.emit_event("clip:created", &rebased);
+            created.push(rebased);
+        }
+
+        if !created.is_empty() {
+            self.refresh_queue_reel_urls()?;
+            self.emit_overlay_and_dashboard();
+        }
+        Ok(created)
+    }
+
+    /// Replaces a clip's thumbnail card using either a local image file or an exported cover media URL.
+    pub async fn set_clip_thumbnail(&self, clip_id: &str, image_path: &str) -> Result<ClipRecord> {
+        let _existing = self
+            .db
+            .get_clip(clip_id)?
+            .with_context(|| format!("clip {clip_id} not found"))?;
+        let trimmed = image_path.trim();
+        if trimmed.is_empty() {
+            bail!("select an image path to set as the clip thumbnail");
+        }
+
+        let resolved_src = if let Some(rel) = trimmed.split("/media/").nth(1) {
+            let clean_rel = rel.split('?').next().unwrap_or(rel);
+            self.library_dir.join(clean_rel)
+        } else {
+            PathBuf::from(trimmed)
+        };
+        if !resolved_src.is_file() {
+            bail!("thumbnail image not found: {}", resolved_src.display());
+        }
+
+        let ext = resolved_src
+            .extension()
+            .and_then(|s| s.to_str())
+            .filter(|s| matches!(s.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "webp"))
+            .unwrap_or("png");
+        let ts = unix_ms();
+        let thumb_rel = format!("thumbs/{clip_id}_{ts}.{ext}");
+        let thumb_dest = self.library_dir.join(&thumb_rel);
+        tokio::fs::copy(&resolved_src, &thumb_dest)
+            .await
+            .with_context(|| format!("failed copying thumbnail to {}", thumb_dest.display()))?;
+
+        let thumb_url = format!("{}?v={ts}", self.overlay.media_url_for(&thumb_rel));
+        self.db.update_clip_thumbnail(clip_id, &thumb_url)?;
+        let updated = self
+            .db
+            .get_clip(clip_id)?
+            .context("clip vanished after thumbnail update")?;
+        let updated = rebase_clip_urls(&self.overlay.base_url(), updated);
+        self.emit_event("clip:updated", &updated);
+        self.emit_overlay_and_dashboard();
+        Ok(updated)
+    }
+
+    pub fn delete_clip(&self, clip_id: &str) -> Result<()> {
+        if let Some(removed) = self.db.delete_clip(clip_id)? {
+            for candidate in [
+                Some(removed.raw_clip_path.as_str()),
+                removed.rendered_short_path.as_deref(),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                let p = Path::new(candidate);
+                if p.starts_with(&self.library_dir) && p.is_file() {
+                    let _ = std::fs::remove_file(p);
+                }
+            }
+            self.refresh_queue_reel_urls()?;
+            self.emit_event("clip:deleted", &clip_id);
+            self.emit_overlay_and_dashboard();
+        }
+        Ok(())
+    }
+
+    pub fn delete_montage(&self, montage_id: &str) -> Result<()> {
+        if let Some(removed) = self.db.delete_montage(montage_id)? {
+            let p = Path::new(&removed.output_path);
+            if p.starts_with(&self.library_dir) && p.is_file() {
+                let _ = std::fs::remove_file(p);
+            }
+            self.emit_overlay_and_dashboard();
+        }
+        Ok(())
+    }
+
     pub async fn run_demo_recover_edited_montage(&self) -> Result<Vec<RecoveredShortImportResult>> {
         // Reuse latest montage if present; otherwise synthesize a 2-clip edited 9:16 montage sample.
         let sample_path = if let Some(existing) = self.db.list_montages()?.into_iter().next() {
@@ -829,31 +996,59 @@ impl StudioCoordinator {
         }
         let settings = self.db.get_settings()?;
 
-        let mut clip_paths = Vec::with_capacity(request.clip_ids.len());
-        for clip_id in &request.clip_ids {
+        let mut segments = Vec::with_capacity(request.clip_ids.len());
+        for (idx, clip_id) in request.clip_ids.iter().enumerate() {
             let clip = self
                 .db
                 .get_clip(clip_id)?
                 .with_context(|| format!("clip {clip_id} not found"))?;
-            let path = clip
+            let raw_candidate = PathBuf::from(&clip.raw_clip_path);
+            let source_path = if raw_candidate.is_file() {
+                raw_candidate
+            } else if let Some(rendered) = clip
                 .rendered_short_path
                 .as_deref()
                 .map(PathBuf::from)
                 .filter(|p| p.is_file())
-                .unwrap_or_else(|| PathBuf::from(&clip.raw_clip_path));
-            clip_paths.push(path);
+            {
+                rendered
+            } else {
+                bail!("no source media found on disk for clip {}", clip.id);
+            };
+            let in_sec = clip.trim_start_sec.max(0.0);
+            let out_sec = clip
+                .trim_end_sec
+                .max(in_sec + 0.5)
+                .min(clip.duration_sec.max(in_sec + 0.5));
+            segments.push(EditorSegment {
+                id: format!("montage_seg_{}", idx + 1),
+                clip_id: clip.id.clone(),
+                source_path: source_path.to_string_lossy().to_string(),
+                in_sec,
+                out_sec,
+                speed: 1.0,
+                fx: EditorSegmentFx::None,
+                pan_x_norm: clip
+                    .pan_keyframes
+                    .first()
+                    .map(|k| k.center_x_norm)
+                    .unwrap_or(0.5),
+            });
         }
 
-        let music_track_path = if let Some(ref track_id) = request.music_track_id {
-            self.db
-                .list_music_tracks()?
-                .into_iter()
-                .find(|t| &t.id == track_id)
-                .map(|t| PathBuf::from(t.file_path))
-                .filter(|p| p.is_file())
+        let clean_music_id = request
+            .music_track_id
+            .clone()
+            .filter(|id| !id.trim().is_empty());
+        let selected_track = if let Some(ref track_id) = clean_music_id {
+            self.db.get_music_track(track_id.trim())?
         } else {
-            self.pick_music_path(&[PlayTag::CurtainCall])?
+            None
         };
+        let music_track_path = selected_track
+            .as_ref()
+            .map(|t| PathBuf::from(&t.file_path))
+            .filter(|p| p.is_file());
 
         let montage_id = format!(
             "montage_pt{}_{}",
@@ -862,17 +1057,42 @@ impl StudioCoordinator {
         );
         let out_rel = format!("montages/{montage_id}.mp4");
         let out_path = self.library_dir.join(&out_rel);
+        let temp_dir = self.library_dir.join("montages").join(format!("tmp_{montage_id}"));
 
-        let duration_sec = MediaRenderer::render_sniper_montage(
+        let project = EditorProject {
+            title: request
+                .custom_title
+                .clone()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| format!("Sniper Montage Part {}", request.part_number)),
+            segments,
+            captions: Vec::new(),
+            music_track_id: clean_music_id.clone(),
+            music_offset_sec: selected_track
+                .as_ref()
+                .map(|t| t.beat_drop_offset_sec)
+                .unwrap_or(0.0),
+            audio_stream_index: settings.game_audio_track_index,
+            game_audio_volume: settings.game_audio_volume,
+            music_audio_volume: if music_track_path.is_some() {
+                settings.music_audio_volume
+            } else {
+                0.0
+            },
+            fade_out_music: true,
+            aspect_mode: EditorAspectMode::BlurBackdrop,
+            watermark_enabled: settings.watermark_enabled,
+        };
+
+        let duration_sec = StudioEditorEngine::render_editor_project(
             &self.sidecar,
-            &clip_paths,
+            &project,
             music_track_path.as_deref(),
             &out_path,
-            settings.game_audio_volume,
-            settings.music_audio_volume,
-            settings.watermark_enabled,
+            &temp_dir,
         )
         .await?;
+        let _ = std::fs::remove_dir_all(&temp_dir);
 
         let (_, hashtags) =
             MediaRenderer::generate_jnr_metadata(&[PlayTag::CurtainCall], None, Some(request.part_number));
@@ -956,6 +1176,7 @@ impl StudioCoordinator {
             bail!("music file not found: {}", src.display());
         }
         let info = self.sidecar.probe_media(&src).await?;
+        let duration = info.duration_sec.max(0.5);
         let id = format!("track_{}", &Uuid::new_v4().simple().to_string()[..8]);
         let ext = src
             .extension()
@@ -968,6 +1189,9 @@ impl StudioCoordinator {
             .await
             .with_context(|| format!("failed copying music track to {}", dest_path.display()))?;
 
+        let beat_drop_offset_sec =
+            detect_beat_drop_sec(&self.sidecar, &id, &dest_path, duration).await;
+
         let track = MusicTrack {
             id,
             name: name.trim().to_string(),
@@ -978,8 +1202,8 @@ impl StudioCoordinator {
             } else {
                 category.trim().to_string()
             },
-            duration_sec: info.duration_sec,
-            beat_drop_offset_sec: 4.0,
+            duration_sec: duration,
+            beat_drop_offset_sec,
         };
         self.db.upsert_music_track(&track)?;
         self.emit_event("tracks:updated", &track);
@@ -1110,25 +1334,7 @@ impl StudioCoordinator {
         let info = self.sidecar.probe_media(&dest_path).await?;
         let duration = info.duration_sec.max(0.5);
         let beat_drop_offset_sec =
-            match StudioEditorEngine::extract_audio_peaks(&self.sidecar, &id, &dest_path, 40).await
-            {
-                Ok(wave) if wave.peaks.len() >= 6 => {
-                    let start_idx = (wave.peaks.len() / 10).max(1);
-                    let end_idx = ((wave.peaks.len() * 45) / 100).max(start_idx + 1);
-                    let mut best_idx = start_idx;
-                    let mut best_jump = 0.0_f32;
-                    for i in start_idx..end_idx.min(wave.peaks.len()) {
-                        let jump = wave.peaks[i] - wave.peaks[i - 1];
-                        if jump > best_jump {
-                            best_jump = jump;
-                            best_idx = i;
-                        }
-                    }
-                    let raw_sec = (best_idx as f64 / wave.peaks.len() as f64) * duration;
-                    raw_sec.clamp(1.0, (duration * 0.45).max(1.0))
-                }
-                _ => 2.5_f64.min((duration * 0.45).max(0.5)),
-            };
+            detect_beat_drop_sec(&self.sidecar, &id, &dest_path, duration).await;
 
         let resolved_name = if !name.trim().is_empty() {
             name.trim().to_string()
@@ -1238,6 +1444,28 @@ impl StudioCoordinator {
         Ok(status)
     }
 
+    pub async fn set_obs_overlay_visible(&self, enabled: bool) -> Result<ObsStatus> {
+        if self.obs.lock().await.is_none() {
+            let status = self.connect_obs().await?;
+            if !status.connected {
+                return Ok(status);
+            }
+        }
+        let guard = self.obs.lock().await;
+        let obs = guard.as_ref().context("OBS is not connected")?;
+        let found = obs.set_jhin_overlay_enabled(None, enabled).await?;
+        let mut status = obs.status().await?;
+        status.message = if !found {
+            "Overlay Browser Source not found in active OBS scene — click Inject Overlay first."
+                .to_string()
+        } else if enabled {
+            "Overlay Browser Source enabled in OBS scene.".to_string()
+        } else {
+            "Overlay Browser Source hidden in OBS scene.".to_string()
+        };
+        Ok(status)
+    }
+
     pub fn trigger_test_overlay_alert(
         &self,
         kind: String,
@@ -1245,8 +1473,14 @@ impl StudioCoordinator {
         sublabel: String,
     ) -> OverlayState {
         let alert = new_overlay_alert(kind, label, sublabel);
+        let alert_id = alert.id.clone();
         self.overlay.push_alert(alert);
         self.emit_overlay_updated();
+        self.spawn_overlay_clear(Duration::from_secs(5), move |st| {
+            if st.last_alert.as_ref().map(|a| a.id.as_str()) == Some(alert_id.as_str()) {
+                st.last_alert = None;
+            }
+        });
         self.overlay.current_state()
     }
 
@@ -1254,10 +1488,18 @@ impl StudioCoordinator {
         &self,
         in_active_match: bool,
         show_minimap_cover: bool,
+        show_hud_pill: Option<bool>,
+        show_queue_reel: Option<bool>,
     ) -> OverlayState {
         self.overlay.update_state(|st| {
             st.in_active_match = in_active_match;
             st.show_minimap_cover = show_minimap_cover;
+            if let Some(v) = show_hud_pill {
+                st.show_hud_pill = v;
+            }
+            if let Some(v) = show_queue_reel {
+                st.show_queue_reel = v;
+            }
         });
         self.emit_overlay_and_dashboard();
         self.overlay.current_state()
@@ -1326,8 +1568,9 @@ impl StudioCoordinator {
             )
         };
 
+        let transition_id = Uuid::new_v4().to_string();
         let transition = OverlayTransition {
-            id: Uuid::new_v4().to_string(),
+            id: transition_id.clone(),
             kind: if is_to_game {
                 "to_game".to_string()
             } else {
@@ -1346,6 +1589,16 @@ impl StudioCoordinator {
             }
         });
         self.emit_overlay_and_dashboard();
+        self.spawn_overlay_clear(Duration::from_secs(2), move |st| {
+            if st
+                .transition_stinger
+                .as_ref()
+                .map(|t| t.id.as_str())
+                == Some(transition_id.as_str())
+            {
+                st.transition_stinger = None;
+            }
+        });
 
         // Wait ~480ms so the stinger curtain closes completely before cutting the OBS scene behind it.
         if let Some(scene_name) = target_scene.filter(|s| !s.trim().is_empty()) {
@@ -1377,7 +1630,7 @@ impl StudioCoordinator {
             bail!("no local media source found for clip {clip_id}");
         };
 
-        let proxy_rel = format!("proxies/{clip_id}_360p.mp4");
+        let proxy_rel = format!("proxies/{clip_id}_360p_v2.mp4");
         let proxy_path = self.library_dir.join(&proxy_rel);
         let info = StudioEditorEngine::generate_edit_proxy(&self.sidecar, &source_path, &proxy_path).await?;
         Ok(ProxyMediaResult {
@@ -1435,9 +1688,59 @@ impl StudioCoordinator {
         let _ = std::fs::remove_dir_all(&temp_dir);
 
         let probed = self.sidecar.probe_media(&out_path).await?;
+        let media_url = self.overlay.media_url_for(&out_rel);
+        let new_clip_id = format!("clip_{}", &Uuid::new_v4().simple().to_string()[..10]);
+        let thumb_rel = format!("thumbs/{new_clip_id}.png");
+        let thumb_path = self.library_dir.join(&thumb_rel);
+        let _ = MediaRenderer::extract_thumbnail(
+            &self.sidecar,
+            &out_path,
+            (duration_sec * 0.5).max(0.2),
+            &thumb_path,
+        )
+        .await;
+
+        let clip = ClipRecord {
+            id: new_clip_id,
+            match_id: "STUDIO_EDITOR".to_string(),
+            created_at: Utc::now().to_rfc3339(),
+            tags: Vec::new(),
+            enemy_champion: None,
+            kill_streak: None,
+            min_hp_pct: 100.0,
+            raw_clip_path: out_path.to_string_lossy().to_string(),
+            rendered_short_path: Some(out_path.to_string_lossy().to_string()),
+            rendered_media_url: Some(media_url.clone()),
+            raw_media_url: Some(media_url.clone()),
+            thumbnail_url: if thumb_path.is_file() {
+                Some(self.overlay.media_url_for(&thumb_rel))
+            } else {
+                None
+            },
+            duration_sec,
+            trim_start_sec: 0.0,
+            trim_end_sec: duration_sec,
+            pan_keyframes: Vec::new(),
+            suggested_title: project.title.clone(),
+            suggested_hashtags: "#LeagueOfLegends #Jhin #LoLShorts".to_string(),
+            used_in_short: false,
+            used_in_montage_id: None,
+            is_recovered_from_short: false,
+            preserve_original_audio: project.game_audio_volume > 0.01,
+            edit_template: EditTemplate::CleanVertical,
+        };
+        if let Err(err) = self.db.upsert_clip(&clip) {
+            warn!(error = %err, "failed adding Studio Editor export into clip library");
+        } else {
+            let rebased = rebase_clip_urls(&self.overlay.base_url(), clip);
+            self.emit_event("clip:created", &rebased);
+            let _ = self.refresh_queue_reel_urls();
+            self.emit_overlay_and_dashboard();
+        }
+
         Ok(EditorExportResult {
             output_path: out_path.to_string_lossy().to_string(),
-            media_url: self.overlay.media_url_for(&out_rel),
+            media_url,
             duration_sec,
             width: probed.width,
             height: probed.height,
@@ -1457,23 +1760,15 @@ impl StudioCoordinator {
             .get_clip(clip_id)?
             .with_context(|| format!("clip {clip_id} not found"))?;
         let settings = self.db.get_settings()?;
-        let source_path = if aspect != "stream_16x9" {
+        let raw = PathBuf::from(&clip.raw_clip_path);
+        let source_path = if raw.is_file() {
+            raw
+        } else {
             clip.rendered_short_path
                 .as_deref()
                 .map(PathBuf::from)
                 .filter(|p| p.is_file())
-                .unwrap_or_else(|| PathBuf::from(&clip.raw_clip_path))
-        } else {
-            let raw = PathBuf::from(&clip.raw_clip_path);
-            if raw.is_file() {
-                raw
-            } else {
-                clip.rendered_short_path
-                    .as_deref()
-                    .map(PathBuf::from)
-                    .filter(|p| p.is_file())
-                    .unwrap_or(raw)
-            }
+                .unwrap_or(raw)
         };
 
         let cover_rel = format!("covers/cover_{clip_id}_{}.png", unix_ms());
@@ -1529,9 +1824,10 @@ impl StudioCoordinator {
             .max(clip.duration_sec)
             .clamp(3.0, 30.0);
 
+        let replay_id = Uuid::new_v4().to_string();
         self.overlay.update_state(|st| {
             st.instant_replay = Some(OverlayInstantReplay {
-                id: Uuid::new_v4().to_string(),
+                id: replay_id.clone(),
                 clip_id: clip.id,
                 video_url,
                 headline,
@@ -1540,6 +1836,12 @@ impl StudioCoordinator {
             });
         });
         self.emit_overlay_and_dashboard();
+        let clear_after = Duration::from_secs_f64((duration_sec + 2.5).clamp(4.0, 35.0));
+        self.spawn_overlay_clear(clear_after, move |st| {
+            if st.instant_replay.as_ref().map(|r| r.id.as_str()) == Some(replay_id.as_str()) {
+                st.instant_replay = None;
+            }
+        });
         Ok(self.overlay.current_state())
     }
 
@@ -2175,6 +2477,23 @@ impl StudioCoordinator {
         self.emit_event("overlay:updated", &st);
     }
 
+    fn spawn_overlay_clear(
+        &self,
+        delay: Duration,
+        mutate: impl FnOnce(&mut OverlayState) + Send + 'static,
+    ) {
+        let overlay = self.overlay.clone();
+        let handle = self.app_handle.lock().clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(delay).await;
+            overlay.update_state(mutate);
+            if let Some(app) = handle {
+                use tauri::Emitter;
+                let _ = app.emit("overlay:updated", overlay.current_state());
+            }
+        });
+    }
+
     fn emit_overlay_and_dashboard(&self) {
         self.emit_overlay_updated();
         if let Some(handle) = self.app_handle.lock().as_ref() {
@@ -2425,4 +2744,30 @@ fn resolve_flight_log_candidate(
         .collect();
     candidates.sort_by(|a, b| b.0.cmp(&a.0));
     candidates.into_iter().next().map(|(_, p)| p)
+}
+
+async fn detect_beat_drop_sec(
+    sidecar: &FfmpegSidecar,
+    track_id: &str,
+    path: &Path,
+    duration_sec: f64,
+) -> f64 {
+    match StudioEditorEngine::extract_audio_peaks(sidecar, track_id, path, 40).await {
+        Ok(wave) if wave.peaks.len() >= 6 => {
+            let start_idx = (wave.peaks.len() / 10).max(1);
+            let end_idx = ((wave.peaks.len() * 45) / 100).max(start_idx + 1);
+            let mut best_idx = start_idx;
+            let mut best_jump = 0.0_f32;
+            for i in start_idx..end_idx.min(wave.peaks.len()) {
+                let jump = wave.peaks[i] - wave.peaks[i - 1];
+                if jump > best_jump {
+                    best_jump = jump;
+                    best_idx = i;
+                }
+            }
+            let raw_sec = (best_idx as f64 / wave.peaks.len() as f64) * duration_sec;
+            raw_sec.clamp(1.0, (duration_sec * 0.45).max(1.0))
+        }
+        _ => 2.5_f64.min((duration_sec * 0.45).max(0.5)),
+    }
 }

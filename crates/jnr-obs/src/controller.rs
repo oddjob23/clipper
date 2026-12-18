@@ -6,6 +6,7 @@ use anyhow::{Context, Result};
 use jnr_types::ObsStatus;
 use obws::requests::general::CallVendorRequest;
 use obws::requests::inputs::{Create, InputId, SetSettings};
+use obws::requests::scene_items::{Id as SceneItemIdReq, SetEnabled};
 use obws::requests::scenes::SceneId;
 use obws::responses::StatusCode;
 use obws::responses::general::VendorResponse;
@@ -288,6 +289,50 @@ impl ObsController {
         }
 
         Ok(target_scene)
+    }
+
+    /// Shows or hides `"Jhin Clipper Overlay"` inside the current or specified OBS scene.
+    pub async fn set_jhin_overlay_enabled(
+        &self,
+        scene_name: Option<&str>,
+        enabled: bool,
+    ) -> Result<bool> {
+        let target_scene = match scene_name {
+            Some(name) if !name.trim().is_empty() => name.trim().to_string(),
+            _ => self
+                .client
+                .scenes()
+                .current_program_scene()
+                .await
+                .context("failed to resolve current OBS program scene")?
+                .id
+                .name,
+        };
+
+        let item_id = self
+            .client
+            .scene_items()
+            .id(SceneItemIdReq {
+                scene: SceneId::Name(&target_scene),
+                source: JIN_OVERLAY_INPUT_NAME,
+                search_offset: None,
+            })
+            .await
+            .context(
+                "Jhin Clipper Overlay is not in the active OBS scene yet (click Inject Overlay first)",
+            )?;
+
+        self.client
+            .scene_items()
+            .set_enabled(SetEnabled {
+                scene: SceneId::Name(&target_scene),
+                item_id,
+                enabled,
+            })
+            .await
+            .context("failed to update Jhin Clipper Overlay visibility in OBS")?;
+
+        Ok(enabled)
     }
 
     /// Polls `path` until the recording file exists, has a stable non-zero size, and opens cleanly.
