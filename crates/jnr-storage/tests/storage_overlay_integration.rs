@@ -247,6 +247,7 @@ async fn overlay_server_html_state_websocket_and_media_byte_range() {
         show_minimap_cover: true,
         queue_reel_urls: vec!["/media/sample.mp4".to_string()],
         last_alert: None,
+        ..OverlayState::default()
     };
 
     let handle = OverlayServer::start(0, media_dir.path(), initial_state.clone())
@@ -287,7 +288,15 @@ async fn overlay_server_html_state_websocket_and_media_byte_range() {
     assert!(html.contains("[data-theme=\"dark_cosmic\"]"));
     assert!(html.contains("[data-theme=\"blood_moon\"]"));
     assert!(html.contains("[data-theme=\"project\"]"));
-    assert!(html.contains("IV — FOUR!"));
+    assert!(html.contains("[data-theme=\"shan_hai\"]"));
+    assert!(html.contains("[data-theme=\"empyrean\"]"));
+    assert!(html.contains("[data-theme=\"soul_fighter\"]"));
+    assert!(html.contains("[data-theme=\"mythmaker\"]"));
+    assert!(!html.contains("IV — FOUR!"));
+    assert!(html.contains("In carnage, I bloom."));
+    assert!(html.contains("scene-stinger"));
+    assert!(html.contains("The stage is set."));
+    assert!(html.contains("last_played_skin_theme"));
     assert!(html.contains("@jnrgames1"));
     assert!(html.contains("QUEUE HIGHLIGHTS REEL"));
     assert!(html.contains("tabular-nums"));
@@ -306,6 +315,14 @@ async fn overlay_server_html_state_websocket_and_media_byte_range() {
         "/overlay-assets/themes/blood_moon-shield.png",
         "/overlay-assets/themes/project-emblem.png",
         "/overlay-assets/themes/project-shield.png",
+        "/overlay-assets/themes/shan_hai-emblem.png",
+        "/overlay-assets/themes/shan_hai-shield.png",
+        "/overlay-assets/themes/empyrean-emblem.png",
+        "/overlay-assets/themes/empyrean-shield.png",
+        "/overlay-assets/themes/soul_fighter-emblem.png",
+        "/overlay-assets/themes/soul_fighter-shield.png",
+        "/overlay-assets/themes/mythmaker-emblem.png",
+        "/overlay-assets/themes/mythmaker-shield.png",
     ] {
         let asset_resp = client
             .get(format!("{}{}", handle.base_url(), asset_path))

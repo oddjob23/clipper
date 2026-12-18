@@ -60,6 +60,38 @@ const THEME_ASSETS: &[(&str, &[u8])] = &[
         "/overlay-assets/themes/project-shield.png",
         include_bytes!("../assets/themes/project_shield.png"),
     ),
+    (
+        "/overlay-assets/themes/shan_hai-emblem.png",
+        include_bytes!("../assets/themes/shan_hai_emblem.png"),
+    ),
+    (
+        "/overlay-assets/themes/shan_hai-shield.png",
+        include_bytes!("../assets/themes/shan_hai_shield.png"),
+    ),
+    (
+        "/overlay-assets/themes/empyrean-emblem.png",
+        include_bytes!("../assets/themes/empyrean_emblem.png"),
+    ),
+    (
+        "/overlay-assets/themes/empyrean-shield.png",
+        include_bytes!("../assets/themes/empyrean_shield.png"),
+    ),
+    (
+        "/overlay-assets/themes/soul_fighter-emblem.png",
+        include_bytes!("../assets/themes/soul_fighter_emblem.png"),
+    ),
+    (
+        "/overlay-assets/themes/soul_fighter-shield.png",
+        include_bytes!("../assets/themes/soul_fighter_shield.png"),
+    ),
+    (
+        "/overlay-assets/themes/mythmaker-emblem.png",
+        include_bytes!("../assets/themes/mythmaker_emblem.png"),
+    ),
+    (
+        "/overlay-assets/themes/mythmaker-shield.png",
+        include_bytes!("../assets/themes/mythmaker_shield.png"),
+    ),
 ];
 
 /// Helper to create a uniquely identified [`OverlayAlert`].

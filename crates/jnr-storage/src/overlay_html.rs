@@ -833,6 +833,543 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
       background: #fb923c;
       box-shadow: 0 0 10px #f97316;
     }
+
+    html[data-theme="shan_hai"] .hud-pill {
+      background: linear-gradient(135deg, rgba(8, 22, 20, 0.92), rgba(6, 13, 14, 0.88));
+      box-shadow: 0 0 26px rgba(16, 185, 129, 0.24);
+    }
+    html[data-theme="shan_hai"] .hud-pill::before {
+      background: linear-gradient(120deg, rgba(45, 212, 191, 0.78), rgba(251, 191, 36, 0.62) 45%, rgba(239, 68, 68, 0.56) 80%, rgba(45, 212, 191, 0.78));
+    }
+    html[data-theme="shan_hai"] .hud-pill::after {
+      background: linear-gradient(105deg, transparent, rgba(94, 234, 212, 0.2) 50%, transparent);
+    }
+    html[data-theme="shan_hai"] .hud-emblem-wrap {
+      background: radial-gradient(circle, rgba(16, 185, 129, 0.28), rgba(7, 16, 15, 0.45));
+    }
+    html[data-theme="shan_hai"] .hud-champ {
+      background: linear-gradient(90deg, rgba(13, 148, 136, 0.36), rgba(245, 158, 11, 0.22));
+      border-color: rgba(45, 212, 191, 0.58);
+      color: #ccfbf1;
+      text-shadow: 0 0 10px rgba(45, 212, 191, 0.55);
+    }
+    html[data-theme="shan_hai"] .hud-metric-val.cyan {
+      color: #5eead4;
+    }
+    html[data-theme="shan_hai"] .alert-card {
+      background: linear-gradient(135deg, rgba(8, 24, 22, 0.94), rgba(32, 16, 14, 0.9) 55%, rgba(6, 14, 14, 0.95));
+      box-shadow: 0 0 34px rgba(16, 185, 129, 0.28);
+    }
+    html[data-theme="shan_hai"] .alert-card::before {
+      background: linear-gradient(90deg, rgba(45, 212, 191, 0.9), rgba(251, 191, 36, 0.9) 45%, rgba(239, 68, 68, 0.88) 75%, rgba(45, 212, 191, 0.9));
+    }
+    html[data-theme="shan_hai"] .alert-card::after {
+      background: linear-gradient(112deg, transparent 22%, rgba(204, 251, 241, 0.24) 48%, rgba(251, 191, 36, 0.2) 54%, transparent 74%);
+    }
+    html[data-theme="shan_hai"] .alert-title {
+      background: linear-gradient(90deg, #f0fdfa 15%, #99f6e4 55%, #fde68a 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      filter: drop-shadow(0 2px 12px rgba(20, 184, 166, 0.62));
+    }
+    html[data-theme="shan_hai"] .alert-crest-img {
+      filter: drop-shadow(0 0 14px rgba(45, 212, 191, 0.72));
+    }
+    html[data-theme="shan_hai"] .alert-sublabel::before {
+      background: linear-gradient(90deg, #2dd4bf, #ef4444);
+    }
+    html[data-theme="shan_hai"] .minimap-cover {
+      border-color: rgba(45, 212, 191, 0.48);
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.82), 0 0 28px rgba(16, 185, 129, 0.28), inset 0 1px 0 rgba(153, 246, 228, 0.16);
+    }
+    html[data-theme="shan_hai"] .minimap-radar-sweep {
+      background: conic-gradient(from 0deg, rgba(45, 212, 191, 0.26) 0deg, rgba(245, 158, 11, 0.12) 42deg, transparent 75deg, transparent 360deg);
+    }
+    html[data-theme="shan_hai"] .minimap-badge {
+      border-color: rgba(45, 212, 191, 0.52);
+    }
+    html[data-theme="shan_hai"] .minimap-handle {
+      color: #ccfbf1;
+    }
+    html[data-theme="shan_hai"] .minimap-tagline,
+    html[data-theme="shan_hai"] .reel-counter {
+      color: #5eead4;
+    }
+    html[data-theme="shan_hai"] .queue-reel {
+      border-color: rgba(45, 212, 191, 0.44);
+      box-shadow: 0 22px 46px rgba(0, 0, 0, 0.82), 0 0 28px rgba(16, 185, 129, 0.26), inset 0 1px 0 rgba(153, 246, 228, 0.14);
+    }
+    html[data-theme="shan_hai"] .reel-header {
+      background: linear-gradient(90deg, rgba(13, 148, 136, 0.34), rgba(8, 16, 15, 0.96));
+      border-bottom-color: rgba(45, 212, 191, 0.3);
+      color: #ccfbf1;
+    }
+    html[data-theme="shan_hai"] .reel-dot {
+      background: #2dd4bf;
+      box-shadow: 0 0 10px #14b8a6;
+    }
+
+    html[data-theme="empyrean"] .hud-pill {
+      background: linear-gradient(135deg, rgba(12, 7, 22, 0.94), rgba(5, 5, 12, 0.9));
+      box-shadow: 0 0 28px rgba(236, 72, 153, 0.28);
+    }
+    html[data-theme="empyrean"] .hud-pill::before {
+      background: linear-gradient(120deg, rgba(236, 72, 153, 0.86), rgba(34, 211, 238, 0.82) 50%, rgba(168, 85, 247, 0.78));
+    }
+    html[data-theme="empyrean"] .hud-pill::after {
+      background: linear-gradient(105deg, transparent, rgba(244, 114, 182, 0.24) 48%, rgba(34, 211, 238, 0.2) 56%, transparent);
+    }
+    html[data-theme="empyrean"] .hud-emblem-wrap {
+      background: radial-gradient(circle, rgba(236, 72, 153, 0.3), rgba(8, 6, 16, 0.5));
+    }
+    html[data-theme="empyrean"] .hud-champ {
+      background: linear-gradient(90deg, rgba(219, 39, 119, 0.38), rgba(6, 182, 212, 0.28));
+      border-color: rgba(244, 114, 182, 0.65);
+      color: #fdf2f8;
+      text-shadow: 0 0 12px rgba(236, 72, 153, 0.7);
+    }
+    html[data-theme="empyrean"] .hud-metric-val.cyan {
+      color: #22d3ee;
+    }
+    html[data-theme="empyrean"] .alert-card {
+      background: linear-gradient(135deg, rgba(16, 6, 26, 0.95), rgba(32, 8, 36, 0.92) 55%, rgba(6, 8, 18, 0.96));
+      box-shadow: 0 0 36px rgba(236, 72, 153, 0.32);
+    }
+    html[data-theme="empyrean"] .alert-card::before {
+      background: linear-gradient(90deg, rgba(34, 211, 238, 0.95), rgba(236, 72, 153, 0.95) 50%, rgba(34, 211, 238, 0.95));
+    }
+    html[data-theme="empyrean"] .alert-card::after {
+      background: linear-gradient(112deg, transparent 22%, rgba(251, 207, 232, 0.26) 48%, rgba(34, 211, 238, 0.24) 54%, transparent 74%);
+    }
+    html[data-theme="empyrean"] .alert-title {
+      background: linear-gradient(90deg, #ffffff 15%, #f9a8d4 55%, #67e8f9 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      filter: drop-shadow(0 2px 14px rgba(236, 72, 153, 0.7));
+    }
+    html[data-theme="empyrean"] .alert-crest-img {
+      filter: drop-shadow(0 0 14px rgba(236, 72, 153, 0.78));
+    }
+    html[data-theme="empyrean"] .alert-sublabel::before {
+      background: linear-gradient(90deg, #ec4899, #22d3ee);
+    }
+    html[data-theme="empyrean"] .minimap-cover {
+      border-color: rgba(236, 72, 153, 0.55);
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.85), 0 0 32px rgba(236, 72, 153, 0.32), inset 0 1px 0 rgba(244, 114, 182, 0.18);
+    }
+    html[data-theme="empyrean"] .minimap-radar-sweep {
+      background: conic-gradient(from 0deg, rgba(236, 72, 153, 0.3) 0deg, rgba(34, 211, 238, 0.16) 42deg, transparent 75deg, transparent 360deg);
+    }
+    html[data-theme="empyrean"] .minimap-badge {
+      border-color: rgba(236, 72, 153, 0.56);
+    }
+    html[data-theme="empyrean"] .minimap-handle {
+      color: #fdf2f8;
+    }
+    html[data-theme="empyrean"] .minimap-tagline,
+    html[data-theme="empyrean"] .reel-counter {
+      color: #f472b6;
+    }
+    html[data-theme="empyrean"] .queue-reel {
+      border-color: rgba(236, 72, 153, 0.48);
+      box-shadow: 0 22px 46px rgba(0, 0, 0, 0.85), 0 0 30px rgba(236, 72, 153, 0.3), inset 0 1px 0 rgba(244, 114, 182, 0.14);
+    }
+    html[data-theme="empyrean"] .reel-header {
+      background: linear-gradient(90deg, rgba(219, 39, 119, 0.36), rgba(8, 7, 18, 0.96));
+      border-bottom-color: rgba(236, 72, 153, 0.34);
+      color: #fdf2f8;
+    }
+    html[data-theme="empyrean"] .reel-dot {
+      background: #f472b6;
+      box-shadow: 0 0 10px #ec4899;
+    }
+
+    html[data-theme="soul_fighter"] .hud-pill {
+      background: linear-gradient(135deg, rgba(18, 12, 34, 0.94), rgba(11, 7, 22, 0.9));
+      box-shadow: 0 0 26px rgba(139, 92, 246, 0.3);
+    }
+    html[data-theme="soul_fighter"] .hud-pill::before {
+      background: linear-gradient(120deg, rgba(167, 139, 250, 0.84), rgba(251, 113, 133, 0.8) 50%, rgba(139, 92, 246, 0.84));
+    }
+    html[data-theme="soul_fighter"] .hud-pill::after {
+      background: linear-gradient(105deg, transparent, rgba(251, 113, 133, 0.24) 50%, transparent);
+    }
+    html[data-theme="soul_fighter"] .hud-emblem-wrap {
+      background: radial-gradient(circle, rgba(139, 92, 246, 0.32), rgba(16, 10, 28, 0.5));
+    }
+    html[data-theme="soul_fighter"] .hud-champ {
+      background: linear-gradient(90deg, rgba(124, 58, 237, 0.42), rgba(244, 63, 94, 0.32));
+      border-color: rgba(251, 113, 133, 0.65);
+      color: #f5f3ff;
+      text-shadow: 0 0 10px rgba(167, 139, 250, 0.65);
+    }
+    html[data-theme="soul_fighter"] .hud-metric-val.cyan {
+      color: #fda4af;
+    }
+    html[data-theme="soul_fighter"] .alert-card {
+      background: linear-gradient(135deg, rgba(22, 12, 42, 0.95), rgba(44, 14, 38, 0.92) 55%, rgba(12, 8, 24, 0.96));
+      box-shadow: 0 0 36px rgba(139, 92, 246, 0.34);
+    }
+    html[data-theme="soul_fighter"] .alert-card::before {
+      background: linear-gradient(90deg, rgba(167, 139, 250, 0.94), rgba(251, 113, 133, 0.94) 50%, rgba(167, 139, 250, 0.94));
+    }
+    html[data-theme="soul_fighter"] .alert-card::after {
+      background: linear-gradient(112deg, transparent 22%, rgba(237, 233, 254, 0.25) 48%, rgba(251, 113, 133, 0.24) 54%, transparent 74%);
+    }
+    html[data-theme="soul_fighter"] .alert-title {
+      background: linear-gradient(90deg, #ffffff 15%, #ddd6fe 55%, #fda4af 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      filter: drop-shadow(0 2px 12px rgba(139, 92, 246, 0.68));
+    }
+    html[data-theme="soul_fighter"] .alert-crest-img {
+      filter: drop-shadow(0 0 14px rgba(251, 113, 133, 0.74));
+    }
+    html[data-theme="soul_fighter"] .alert-sublabel::before {
+      background: linear-gradient(90deg, #8b5cf6, #fb7185);
+    }
+    html[data-theme="soul_fighter"] .minimap-cover {
+      border-color: rgba(167, 139, 250, 0.54);
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.84), 0 0 30px rgba(139, 92, 246, 0.32), inset 0 1px 0 rgba(221, 214, 254, 0.16);
+    }
+    html[data-theme="soul_fighter"] .minimap-radar-sweep {
+      background: conic-gradient(from 0deg, rgba(167, 139, 250, 0.28) 0deg, rgba(251, 113, 133, 0.16) 42deg, transparent 75deg, transparent 360deg);
+    }
+    html[data-theme="soul_fighter"] .minimap-badge {
+      border-color: rgba(167, 139, 250, 0.56);
+    }
+    html[data-theme="soul_fighter"] .minimap-handle {
+      color: #f5f3ff;
+    }
+    html[data-theme="soul_fighter"] .minimap-tagline,
+    html[data-theme="soul_fighter"] .reel-counter {
+      color: #fb7185;
+    }
+    html[data-theme="soul_fighter"] .queue-reel {
+      border-color: rgba(167, 139, 250, 0.48);
+      box-shadow: 0 22px 46px rgba(0, 0, 0, 0.84), 0 0 28px rgba(139, 92, 246, 0.3), inset 0 1px 0 rgba(221, 214, 254, 0.14);
+    }
+    html[data-theme="soul_fighter"] .reel-header {
+      background: linear-gradient(90deg, rgba(124, 58, 237, 0.38), rgba(14, 9, 28, 0.96));
+      border-bottom-color: rgba(167, 139, 250, 0.34);
+      color: #f5f3ff;
+    }
+    html[data-theme="soul_fighter"] .reel-dot {
+      background: #fb7185;
+      box-shadow: 0 0 10px #f43f5e;
+    }
+
+    html[data-theme="mythmaker"] .hud-pill {
+      background: linear-gradient(135deg, rgba(30, 8, 12, 0.93), rgba(15, 5, 8, 0.9));
+      box-shadow: 0 0 26px rgba(220, 38, 38, 0.28);
+    }
+    html[data-theme="mythmaker"] .hud-pill::before {
+      background: linear-gradient(120deg, rgba(251, 191, 36, 0.82), rgba(220, 38, 38, 0.72) 50%, rgba(251, 191, 36, 0.82));
+    }
+    html[data-theme="mythmaker"] .hud-pill::after {
+      background: linear-gradient(105deg, transparent, rgba(253, 224, 71, 0.22) 50%, transparent);
+    }
+    html[data-theme="mythmaker"] .hud-emblem-wrap {
+      background: radial-gradient(circle, rgba(220, 38, 38, 0.32), rgba(20, 6, 8, 0.5));
+    }
+    html[data-theme="mythmaker"] .hud-champ {
+      background: linear-gradient(90deg, rgba(185, 28, 28, 0.42), rgba(245, 158, 11, 0.26));
+      border-color: rgba(251, 191, 36, 0.62);
+      color: #fef3c7;
+      text-shadow: 0 0 10px rgba(245, 158, 11, 0.6);
+    }
+    html[data-theme="mythmaker"] .hud-metric-val.cyan {
+      color: #fde047;
+    }
+    html[data-theme="mythmaker"] .alert-card {
+      background: linear-gradient(135deg, rgba(34, 8, 12, 0.95), rgba(54, 12, 16, 0.92) 55%, rgba(16, 5, 8, 0.96));
+      box-shadow: 0 0 36px rgba(220, 38, 38, 0.32);
+    }
+    html[data-theme="mythmaker"] .alert-card::before {
+      background: linear-gradient(90deg, rgba(251, 191, 36, 0.94), rgba(220, 38, 38, 0.94) 50%, rgba(251, 191, 36, 0.94));
+    }
+    html[data-theme="mythmaker"] .alert-card::after {
+      background: linear-gradient(112deg, transparent 22%, rgba(254, 243, 199, 0.26) 48%, rgba(251, 191, 36, 0.22) 54%, transparent 74%);
+    }
+    html[data-theme="mythmaker"] .alert-title {
+      background: linear-gradient(90deg, #fffbeb 15%, #fde68a 58%, #fca5a5 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      filter: drop-shadow(0 2px 12px rgba(220, 38, 38, 0.65));
+    }
+    html[data-theme="mythmaker"] .alert-crest-img {
+      filter: drop-shadow(0 0 14px rgba(251, 191, 36, 0.72));
+    }
+    html[data-theme="mythmaker"] .alert-sublabel::before {
+      background: linear-gradient(90deg, #fbbf24, #dc2626);
+    }
+    html[data-theme="mythmaker"] .minimap-cover {
+      border-color: rgba(251, 191, 36, 0.52);
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.84), 0 0 30px rgba(220, 38, 38, 0.3), inset 0 1px 0 rgba(254, 243, 199, 0.16);
+    }
+    html[data-theme="mythmaker"] .minimap-radar-sweep {
+      background: conic-gradient(from 0deg, rgba(251, 191, 36, 0.28) 0deg, rgba(220, 38, 38, 0.14) 42deg, transparent 75deg, transparent 360deg);
+    }
+    html[data-theme="mythmaker"] .minimap-badge {
+      border-color: rgba(251, 191, 36, 0.54);
+    }
+    html[data-theme="mythmaker"] .minimap-handle {
+      color: #fef3c7;
+    }
+    html[data-theme="mythmaker"] .minimap-tagline,
+    html[data-theme="mythmaker"] .reel-counter {
+      color: #fbbf24;
+    }
+    html[data-theme="mythmaker"] .queue-reel {
+      border-color: rgba(251, 191, 36, 0.46);
+      box-shadow: 0 22px 46px rgba(0, 0, 0, 0.84), 0 0 28px rgba(220, 38, 38, 0.28), inset 0 1px 0 rgba(254, 243, 199, 0.14);
+    }
+    html[data-theme="mythmaker"] .reel-header {
+      background: linear-gradient(90deg, rgba(185, 28, 28, 0.38), rgba(16, 6, 9, 0.96));
+      border-bottom-color: rgba(251, 191, 36, 0.32);
+      color: #fef3c7;
+    }
+    html[data-theme="mythmaker"] .reel-dot {
+      background: #fbbf24;
+      box-shadow: 0 0 10px #f59e0b;
+    }
+
+    /* 6. Full-Screen Skin-Styled Scene-Cut Curtain Stinger */
+    #scene-stinger {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      pointer-events: none;
+      overflow: hidden;
+      opacity: 0;
+      --stinger-accent: #22d3ee;
+      --stinger-accent-2: #6366f1;
+      --stinger-glow: rgba(34, 211, 238, 0.55);
+      --stinger-blade-bg: linear-gradient(135deg, rgba(8, 12, 24, 0.98), rgba(5, 7, 14, 0.99));
+      --stinger-title-grad: linear-gradient(90deg, #ffffff 15%, #a5f3fc 60%, #818cf8 100%);
+    }
+
+    #scene-stinger.playing {
+      opacity: 1;
+    }
+
+    #scene-stinger[data-theme="high_noon"],
+    html[data-theme="high_noon"] #scene-stinger {
+      --stinger-accent: #fbbf24;
+      --stinger-accent-2: #ea580c;
+      --stinger-glow: rgba(245, 158, 11, 0.62);
+      --stinger-blade-bg: linear-gradient(135deg, rgba(24, 13, 8, 0.98), rgba(10, 6, 5, 0.99));
+      --stinger-title-grad: linear-gradient(90deg, #fffbeb 15%, #fde68a 60%, #fb923c 100%);
+    }
+
+    #scene-stinger[data-theme="dark_cosmic"],
+    html[data-theme="dark_cosmic"] #scene-stinger {
+      --stinger-accent: #c084fc;
+      --stinger-accent-2: #38bdf8;
+      --stinger-glow: rgba(168, 85, 247, 0.64);
+      --stinger-blade-bg: linear-gradient(135deg, rgba(16, 10, 32, 0.98), rgba(6, 5, 16, 0.99));
+      --stinger-title-grad: linear-gradient(90deg, #faf5ff 15%, #d8b4fe 58%, #67e8f9 100%);
+    }
+
+    #scene-stinger[data-theme="blood_moon"],
+    html[data-theme="blood_moon"] #scene-stinger {
+      --stinger-accent: #fb7185;
+      --stinger-accent-2: #eab308;
+      --stinger-glow: rgba(225, 29, 72, 0.64);
+      --stinger-blade-bg: linear-gradient(135deg, rgba(24, 6, 11, 0.98), rgba(9, 4, 7, 0.99));
+      --stinger-title-grad: linear-gradient(90deg, #fff1f2 15%, #fda4af 58%, #fde047 100%);
+    }
+
+    #scene-stinger[data-theme="project"],
+    html[data-theme="project"] #scene-stinger {
+      --stinger-accent: #f97316;
+      --stinger-accent-2: #22d3ee;
+      --stinger-glow: rgba(249, 115, 22, 0.62);
+      --stinger-blade-bg: linear-gradient(135deg, rgba(15, 17, 24, 0.98), rgba(6, 8, 12, 0.99));
+      --stinger-title-grad: linear-gradient(90deg, #ffffff 15%, #fdba74 55%, #22d3ee 100%);
+    }
+
+    #scene-stinger[data-theme="shan_hai"],
+    html[data-theme="shan_hai"] #scene-stinger {
+      --stinger-accent: #2dd4bf;
+      --stinger-accent-2: #fbbf24;
+      --stinger-glow: rgba(20, 184, 166, 0.62);
+      --stinger-blade-bg: linear-gradient(135deg, rgba(8, 22, 20, 0.98), rgba(5, 12, 12, 0.99));
+      --stinger-title-grad: linear-gradient(90deg, #f0fdfa 15%, #99f6e4 55%, #fde68a 100%);
+    }
+
+    #scene-stinger[data-theme="empyrean"],
+    html[data-theme="empyrean"] #scene-stinger {
+      --stinger-accent: #ec4899;
+      --stinger-accent-2: #22d3ee;
+      --stinger-glow: rgba(236, 72, 153, 0.66);
+      --stinger-blade-bg: linear-gradient(135deg, rgba(12, 6, 22, 0.98), rgba(4, 4, 10, 0.99));
+      --stinger-title-grad: linear-gradient(90deg, #ffffff 15%, #f9a8d4 55%, #67e8f9 100%);
+    }
+
+    #scene-stinger[data-theme="soul_fighter"],
+    html[data-theme="soul_fighter"] #scene-stinger {
+      --stinger-accent: #a78bfa;
+      --stinger-accent-2: #fb7185;
+      --stinger-glow: rgba(139, 92, 246, 0.66);
+      --stinger-blade-bg: linear-gradient(135deg, rgba(18, 11, 34, 0.98), rgba(9, 6, 18, 0.99));
+      --stinger-title-grad: linear-gradient(90deg, #ffffff 15%, #ddd6fe 55%, #fda4af 100%);
+    }
+
+    #scene-stinger[data-theme="mythmaker"],
+    html[data-theme="mythmaker"] #scene-stinger {
+      --stinger-accent: #fbbf24;
+      --stinger-accent-2: #dc2626;
+      --stinger-glow: rgba(220, 38, 38, 0.64);
+      --stinger-blade-bg: linear-gradient(135deg, rgba(30, 7, 11, 0.98), rgba(13, 4, 7, 0.99));
+      --stinger-title-grad: linear-gradient(90deg, #fffbeb 15%, #fde68a 58%, #fca5a5 100%);
+    }
+
+    .stinger-blade {
+      position: absolute;
+      top: 0;
+      width: 60vw;
+      height: 100vh;
+      background: var(--stinger-blade-bg);
+      will-change: transform;
+    }
+
+    .stinger-left {
+      left: 0;
+      clip-path: polygon(0 0, 100% 0, calc(100% - 12vw) 100%, 0 100%);
+      transform: translateX(-106%);
+      box-shadow: inset -4px 0 32px rgba(0, 0, 0, 0.8);
+    }
+
+    .stinger-right {
+      right: 0;
+      clip-path: polygon(12vw 0, 100% 0, 100% 100%, 0 100%);
+      transform: translateX(106%);
+      box-shadow: inset 4px 0 32px rgba(0, 0, 0, 0.8);
+    }
+
+    .stinger-left::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      right: 0;
+      width: 14vw;
+      height: 100%;
+      background: linear-gradient(108deg, transparent 52%, var(--stinger-accent) 95%, #ffffff 100%);
+      opacity: 0.45;
+      pointer-events: none;
+    }
+
+    .stinger-right::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 14vw;
+      height: 100%;
+      background: linear-gradient(108deg, #ffffff 0%, var(--stinger-accent-2) 5%, transparent 48%);
+      opacity: 0.45;
+      pointer-events: none;
+    }
+
+    .stinger-badge {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      z-index: 3;
+      transform: translate(-50%, -50%) scale(0.84);
+      opacity: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 12px;
+      padding: 28px 44px;
+      background: rgba(6, 9, 16, 0.82);
+      border: 1px solid var(--stinger-accent);
+      clip-path: polygon(
+        18px 0%,
+        calc(100% - 18px) 0%,
+        100% 18px,
+        100% calc(100% - 18px),
+        calc(100% - 18px) 100%,
+        18px 100%,
+        0% calc(100% - 18px),
+        0% 18px
+      );
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85), 0 0 42px var(--stinger-glow);
+      will-change: transform, opacity;
+    }
+
+    .stinger-crest-ring {
+      width: 104px;
+      height: 104px;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      background: radial-gradient(circle, var(--stinger-glow), transparent 72%);
+    }
+
+    .stinger-emblem-img {
+      width: 88px;
+      height: 88px;
+      object-fit: contain;
+      mix-blend-mode: screen;
+      filter: drop-shadow(0 0 18px var(--stinger-glow));
+    }
+
+    .stinger-headline {
+      font-size: 32px;
+      font-weight: 900;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      background: var(--stinger-title-grad);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      filter: drop-shadow(0 2px 16px var(--stinger-glow));
+    }
+
+    .stinger-subline {
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: var(--stinger-accent);
+    }
+
+    #scene-stinger.playing .stinger-left {
+      animation: stingerLeft 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    #scene-stinger.playing .stinger-right {
+      animation: stingerRight 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    #scene-stinger.playing .stinger-badge {
+      animation: stingerBadge 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @keyframes stingerLeft {
+      0% { transform: translateX(-106%); }
+      39.13% { transform: translateX(0%); }
+      62.61% { transform: translateX(0%); }
+      100% { transform: translateX(-106%); }
+    }
+
+    @keyframes stingerRight {
+      0% { transform: translateX(106%); }
+      39.13% { transform: translateX(0%); }
+      62.61% { transform: translateX(0%); }
+      100% { transform: translateX(106%); }
+    }
+
+    @keyframes stingerBadge {
+      0%, 24% { opacity: 0; transform: translate(-50%, -50%) scale(0.84); }
+      39.13% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+      62.61% { opacity: 1; transform: translate(-50%, -50%) scale(1.02); }
+      84%, 100% { opacity: 0; transform: translate(-50%, -50%) scale(0.92); }
+    }
   </style>
 </head>
 <body>
@@ -860,7 +1397,7 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
           <img class="alert-crest-img" src="/overlay-assets/alert-crest.png" alt="Milestone Crest" />
         </div>
         <div class="alert-body">
-          <div class="alert-title" id="alert-title">IV — FOUR!</div>
+          <div class="alert-title" id="alert-title">In carnage, I bloom.</div>
           <div class="alert-sublabel" id="alert-sublabel">CLUTCH SURVIVAL</div>
         </div>
       </div>
@@ -890,6 +1427,19 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
         <span class="reel-counter">HIGHLIGHTS</span>
       </div>
     </div>
+
+    <!-- 5. Full-Screen Skin-Styled Scene-Cut Curtain Stinger -->
+    <div id="scene-stinger" aria-hidden="true">
+      <div class="stinger-blade stinger-left"></div>
+      <div class="stinger-blade stinger-right"></div>
+      <div class="stinger-badge">
+        <div class="stinger-crest-ring">
+          <img id="stinger-emblem-img" class="stinger-emblem-img" src="/overlay-assets/hud-emblem.png" alt="Stinger Emblem" />
+        </div>
+        <div class="stinger-headline" id="stinger-headline">The stage is set.</div>
+        <div class="stinger-subline" id="stinger-subline">ENTERING RIFT</div>
+      </div>
+    </div>
   </div>
 
   <script>
@@ -902,17 +1452,28 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
       const alertSublabel = document.getElementById("alert-sublabel");
       const minimapCover = document.getElementById("minimap-cover");
       const queueReel = document.getElementById("queue-reel");
+      const reelHeaderTitle = document.querySelector(".reel-header span:first-child");
       const reelVideo = document.getElementById("reel-video");
+      const sceneStinger = document.getElementById("scene-stinger");
+      const stingerEmblemImg = document.getElementById("stinger-emblem-img");
+      const stingerHeadline = document.getElementById("stinger-headline");
+      const stingerSubline = document.getElementById("stinger-subline");
 
       const KNOWN_THEMES = {
         high_noon: true,
         dark_cosmic: true,
         blood_moon: true,
         project: true,
+        shan_hai: true,
+        empyrean: true,
+        soul_fighter: true,
+        mythmaker: true,
       };
 
       let lastAlertId = null;
       let alertTimer = null;
+      let lastTransitionId = null;
+      let stingerTimer = null;
       let currentUrls = [];
       let currentIndex = 0;
       let reelActive = false;
@@ -959,8 +1520,13 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
         }, 750);
       });
 
+      function resolveTheme(raw) {
+        const key = typeof raw === "string" ? raw.trim() : "";
+        return KNOWN_THEMES[key] ? key : "default";
+      }
+
       function triggerAlert(alert) {
-        alertTitle.textContent = alert.label || "IV — FOUR!";
+        alertTitle.textContent = alert.label || "In carnage, I bloom.";
         alertSublabel.textContent = alert.sublabel || "CLUTCH SURVIVAL";
 
         alertWrapper.classList.remove("active");
@@ -973,12 +1539,55 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
         }, 4200);
       }
 
+      function triggerStinger(stinger, fallbackTheme) {
+        if (!sceneStinger) return;
+        const requested = resolveTheme(stinger.theme);
+        const stingerTheme = requested !== "default" ? requested : fallbackTheme;
+        sceneStinger.dataset.theme = stingerTheme;
+
+        const emblemSrc =
+          stingerTheme === "default"
+            ? "/overlay-assets/hud-emblem.png"
+            : "/overlay-assets/themes/" + stingerTheme + "-emblem.png";
+        if (stingerEmblemImg && stingerEmblemImg.getAttribute("src") !== emblemSrc) {
+          stingerEmblemImg.setAttribute("src", emblemSrc);
+        }
+        if (stingerHeadline) {
+          stingerHeadline.textContent = stinger.headline || "The stage is set.";
+        }
+        if (stingerSubline) {
+          stingerSubline.textContent = stinger.subline || "ENTERING RIFT";
+        }
+
+        sceneStinger.classList.remove("playing");
+        void sceneStinger.offsetWidth;
+        sceneStinger.classList.add("playing");
+
+        if (stingerTimer) clearTimeout(stingerTimer);
+        stingerTimer = setTimeout(function () {
+          sceneStinger.classList.remove("playing");
+        }, 1180);
+      }
+
       function applyState(state) {
         if (!state) return;
-        const rawTheme = typeof state.overlay_theme === "string" ? state.overlay_theme.trim() : "";
-        const theme = KNOWN_THEMES[rawTheme] ? rawTheme : "default";
+        const overlayTheme = resolveTheme(state.overlay_theme);
+        const lastSkinTheme = resolveTheme(state.last_played_skin_theme);
+        const theme =
+          overlayTheme !== "default"
+            ? overlayTheme
+            : !state.in_active_match && lastSkinTheme !== "default"
+              ? lastSkinTheme
+              : "default";
+
         if (document.documentElement.dataset.theme !== theme) {
           document.documentElement.dataset.theme = theme;
+        }
+        if (reelHeaderTitle) {
+          reelHeaderTitle.textContent =
+            !state.in_active_match && theme !== "default"
+              ? "QUEUE HIGHLIGHTS \u00b7 " + theme.replace(/_/g, " ").toUpperCase()
+              : "QUEUE HIGHLIGHTS REEL";
         }
         const emblemSrc =
           theme === "default"
@@ -1043,6 +1652,15 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
         if (state.last_alert && state.last_alert.id && state.last_alert.id !== lastAlertId) {
           lastAlertId = state.last_alert.id;
           triggerAlert(state.last_alert);
+        }
+
+        if (
+          state.transition_stinger &&
+          state.transition_stinger.id &&
+          state.transition_stinger.id !== lastTransitionId
+        ) {
+          lastTransitionId = state.transition_stinger.id;
+          triggerStinger(state.transition_stinger, theme);
         }
       }
 
