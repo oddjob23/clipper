@@ -1453,12 +1453,9 @@ impl StudioCoordinator {
         }
         let guard = self.obs.lock().await;
         let obs = guard.as_ref().context("OBS is not connected")?;
-        let found = obs.set_jhin_overlay_enabled(None, enabled).await?;
+        let _ = obs.set_jhin_overlay_enabled(None, enabled).await?;
         let mut status = obs.status().await?;
-        status.message = if !found {
-            "Overlay Browser Source not found in active OBS scene — click Inject Overlay first."
-                .to_string()
-        } else if enabled {
+        status.message = if enabled {
             "Overlay Browser Source enabled in OBS scene.".to_string()
         } else {
             "Overlay Browser Source hidden in OBS scene.".to_string()

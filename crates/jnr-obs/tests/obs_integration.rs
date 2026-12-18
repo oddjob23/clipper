@@ -233,6 +233,28 @@ async fn inject_jhin_overlay_creates_then_updates_settings() {
         json!("http://127.0.0.1:3844/overlay?v=2")
     );
 
+    // Toggle scene item visibility off then back on and verify SetSceneItemEnabled dispatch.
+    assert!(
+        !controller
+            .set_jhin_overlay_enabled(None, false)
+            .await
+            .expect("hide overlay")
+    );
+    assert!(
+        controller
+            .set_jhin_overlay_enabled(None, true)
+            .await
+            .expect("show overlay")
+    );
+    let all_cmds = server.recorded_commands();
+    let vis_cmds: Vec<_> = all_cmds
+        .iter()
+        .filter(|c| c.request_type == "SetSceneItemEnabled")
+        .collect();
+    assert_eq!(vis_cmds.len(), 2);
+    assert_eq!(vis_cmds[0].request_data["sceneItemEnabled"], json!(false));
+    assert_eq!(vis_cmds[1].request_data["sceneItemEnabled"], json!(true));
+
     server.shutdown();
 }
 

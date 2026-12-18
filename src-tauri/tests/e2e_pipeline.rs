@@ -356,19 +356,32 @@ async fn full_e2e_jhin_pipeline_montage_and_edited_short_recovery() {
         .expect("set_clip_thumbnail");
     assert!(updated_thumb.thumbnail_url.is_some());
 
-    let _inject = coordinator
+    let mock_obs = jnr_obs::MockObsServer::start(jnr_obs::MockObsConfig::default())
+        .await
+        .expect("start isolated MockObsServer");
+    let mut obs_settings = coordinator.db.get_settings().expect("get_settings");
+    obs_settings.obs_port = mock_obs.port();
+    obs_settings.obs_password = None;
+    coordinator
+        .update_settings(obs_settings)
+        .expect("point coordinator at isolated MockObsServer");
+
+    let inject_res = coordinator
         .inject_obs_overlay(None)
         .await
         .expect("inject_obs_overlay");
+    assert!(inject_res.connected);
     let vis_res = coordinator
         .set_obs_overlay_visible(false)
         .await
         .expect("set_obs_overlay_visible(false)");
     assert!(vis_res.connected);
-    let _ = coordinator
+    let show_res = coordinator
         .set_obs_overlay_visible(true)
         .await
         .expect("set_obs_overlay_visible(true)");
+    assert!(show_res.connected);
+    mock_obs.shutdown();
 
     coordinator
         .delete_clip(&raw_item.id)
