@@ -91,6 +91,54 @@ impl ObsController {
         })
     }
 
+    /// Lists all scene names configured in OBS Studio.
+    pub async fn list_scenes(&self) -> Result<Vec<String>> {
+        let response = self
+            .client
+            .scenes()
+            .list()
+            .await
+            .context("failed to list OBS scenes")?;
+        Ok(response.scenes.into_iter().map(|s| s.id.name).collect())
+    }
+
+    /// Switches the active OBS program scene to `scene_name`.
+    pub async fn set_program_scene(&self, scene_name: &str) -> Result<()> {
+        self.client
+            .scenes()
+            .set_current_program_scene(SceneId::Name(scene_name))
+            .await
+            .with_context(|| format!("failed to switch OBS program scene to '{scene_name}'"))?;
+        debug!(%scene_name, "switched OBS program scene");
+        Ok(())
+    }
+
+    /// Lists all scene transition names configured in OBS Studio.
+    pub async fn list_transitions(&self) -> Result<Vec<String>> {
+        let response = self
+            .client
+            .transitions()
+            .list()
+            .await
+            .context("failed to list OBS scene transitions")?;
+        Ok(response
+            .transitions
+            .into_iter()
+            .map(|t| t.id.name)
+            .collect())
+    }
+
+    /// Sets the active OBS scene transition to `transition_name`.
+    pub async fn set_current_transition(&self, transition_name: &str) -> Result<()> {
+        self.client
+            .transitions()
+            .set_current(transition_name)
+            .await
+            .with_context(|| format!("failed to set OBS scene transition to '{transition_name}'"))?;
+        debug!(%transition_name, "updated OBS current scene transition");
+        Ok(())
+    }
+
     /// Starts recording a match, either via standard `StartRecord` or the `source-record` plugin.
     pub async fn start_match_recording(
         &self,

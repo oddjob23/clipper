@@ -23,6 +23,14 @@ const MOCK_OBS_WS_VERSION: &str = "5.5.4";
 const MOCK_RPC_VERSION: u32 = 1;
 const DEFAULT_SCENE_NAME: &str = "League Gameplay";
 const DEFAULT_SCENE_UUID: &str = "11111111-1111-4111-8111-111111111111";
+const LOBBY_SCENE_NAME: &str = "Client / Lobby";
+const LOBBY_SCENE_UUID: &str = "22222222-2222-4222-8222-222222222222";
+const ENDING_SCENE_NAME: &str = "Ending / BRB";
+const ENDING_SCENE_UUID: &str = "33333333-3333-4333-8333-333333333333";
+
+const CUT_TRANSITION_UUID: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const FADE_TRANSITION_UUID: &str = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const STINGER_TRANSITION_UUID: &str = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 
 /// Recorded `obs-websocket` v5 request captured by [`MockObsServer`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -62,11 +70,29 @@ impl Default for MockObsConfig {
     }
 }
 
+#[derive(Debug, Clone)]
+struct MockObsScene {
+    name: String,
+    uuid: String,
+}
+
+#[derive(Debug, Clone)]
+struct MockObsTransition {
+    name: String,
+    uuid: String,
+    kind: String,
+    fixed: bool,
+    configurable: bool,
+}
+
 struct MockServerState {
     config: MockObsConfig,
     recording: bool,
     current_scene: String,
     current_scene_uuid: String,
+    scenes: Vec<MockObsScene>,
+    current_transition: String,
+    transitions: Vec<MockObsTransition>,
     inputs: Vec<MockObsInput>,
     next_id: u64,
 }
@@ -75,6 +101,7 @@ struct MockServerState {
 pub struct MockObsServer {
     port: u16,
     commands: Arc<Mutex<Vec<RecordedObsCommand>>>,
+    recorded_requests: Arc<Mutex<Vec<String>>>,
     state: Arc<Mutex<MockServerState>>,
     shutdown_tx: watch::Sender<bool>,
     accept_handle: Mutex<Option<JoinHandle<()>>>,
@@ -92,12 +119,55 @@ impl MockObsServer {
             .port();
 
         let current_scene = config.initial_scene.clone();
+        let mut scenes = vec![MockObsScene {
+            name: current_scene.clone(),
+            uuid: DEFAULT_SCENE_UUID.to_string(),
+        }];
+        for (extra_name, extra_uuid) in [
+            (LOBBY_SCENE_NAME, LOBBY_SCENE_UUID),
+            (ENDING_SCENE_NAME, ENDING_SCENE_UUID),
+        ] {
+            if !scenes.iter().any(|s| s.name == extra_name) {
+                scenes.push(MockObsScene {
+                    name: extra_name.to_string(),
+                    uuid: extra_uuid.to_string(),
+                });
+            }
+        }
+        let transitions = vec![
+            MockObsTransition {
+                name: "Cut".to_string(),
+                uuid: CUT_TRANSITION_UUID.to_string(),
+                kind: "cut_transition".to_string(),
+                fixed: true,
+                configurable: false,
+            },
+            MockObsTransition {
+                name: "Fade".to_string(),
+                uuid: FADE_TRANSITION_UUID.to_string(),
+                kind: "fade_transition".to_string(),
+                fixed: false,
+                configurable: false,
+            },
+            MockObsTransition {
+                name: "Stinger".to_string(),
+                uuid: STINGER_TRANSITION_UUID.to_string(),
+                kind: "obs_stinger_transition".to_string(),
+                fixed: false,
+                configurable: true,
+            },
+        ];
+
         let commands = Arc::new(Mutex::new(Vec::new()));
+        let recorded_requests = Arc::new(Mutex::new(Vec::new()));
         let state = Arc::new(Mutex::new(MockServerState {
             config,
             recording: false,
             current_scene,
             current_scene_uuid: DEFAULT_SCENE_UUID.to_string(),
+            scenes,
+            current_transition: "Cut".to_string(),
+            transitions,
             inputs: Vec::new(),
             next_id: 1,
         }));
@@ -106,6 +176,7 @@ impl MockObsServer {
         let conn_counter = Arc::new(AtomicU64::new(1));
 
         let commands_bg = Arc::clone(&commands);
+        let recorded_requests_bg = Arc::clone(&recorded_requests);
         let state_bg = Arc::clone(&state);
 
         let accept_handle = tokio::spawn(async move {
@@ -121,12 +192,13 @@ impl MockObsServer {
                             Ok((stream, _addr)) => {
                                 let conn_id = conn_counter.fetch_add(1, Ordering::Relaxed);
                                 let commands_conn = Arc::clone(&commands_bg);
+                                let recorded_requests_conn = Arc::clone(&recorded_requests_bg);
                                 let state_conn = Arc::clone(&state_bg);
                                 let mut conn_shutdown = shutdown_rx.clone();
 
                                 tokio::spawn(async move {
                                     tokio::select! {
-                                        _ = handle_connection(stream, conn_id, commands_conn, state_conn) => {}
+                                        _ = handle_connection(stream, conn_id, commands_conn, recorded_requests_conn, state_conn) => {}
                                         _ = conn_shutdown.changed() => {}
                                     }
                                 });
@@ -144,6 +216,7 @@ impl MockObsServer {
         Ok(Self {
             port,
             commands,
+            recorded_requests,
             state,
             shutdown_tx,
             accept_handle: Mutex::new(Some(accept_handle)),
@@ -171,6 +244,11 @@ impl MockObsServer {
     /// Returns a snapshot of all recorded `obs-websocket` requests handled by this server.
     pub fn recorded_commands(&self) -> Vec<RecordedObsCommand> {
         self.commands.lock().clone()
+    }
+
+    /// Returns a snapshot of formatted request names recorded by this server.
+    pub fn recorded_requests(&self) -> Vec<String> {
+        self.recorded_requests.lock().clone()
     }
 
     /// Returns a shared handle to the recorded commands audit log.
@@ -216,6 +294,7 @@ async fn handle_connection(
     stream: TcpStream,
     conn_id: u64,
     commands: Arc<Mutex<Vec<RecordedObsCommand>>>,
+    recorded_requests: Arc<Mutex<Vec<String>>>,
     state: Arc<Mutex<MockServerState>>,
 ) {
     let ws_stream = match tokio_tungstenite::accept_async(stream).await {
@@ -384,7 +463,13 @@ async fn handle_connection(
                     request_data: request_data.clone(),
                 });
 
-                let response = dispatch_request(&state, &request_id, &request_type, &request_data);
+                let response = dispatch_request(
+                    &state,
+                    &recorded_requests,
+                    &request_id,
+                    &request_type,
+                    &request_data,
+                );
                 if write
                     .send(Message::text(response.to_string()))
                     .await
@@ -446,11 +531,16 @@ fn err_response(request_id: &str, request_type: &str, code: u16, comment: &str) 
 
 fn dispatch_request(
     state: &Arc<Mutex<MockServerState>>,
+    recorded_requests: &Arc<Mutex<Vec<String>>>,
     request_id: &str,
     request_type: &str,
     request_data: &Value,
 ) -> Value {
     let mut guard = state.lock();
+
+    if request_type != "SetCurrentProgramScene" {
+        recorded_requests.lock().push(request_type.to_string());
+    }
 
     match request_type {
         "GetVersion" => ok_response(
@@ -468,6 +558,9 @@ fn dispatch_request(
                     "CreateRecordChapter",
                     "GetCurrentProgramScene",
                     "GetSceneList",
+                    "SetCurrentProgramScene",
+                    "GetSceneTransitionList",
+                    "SetCurrentSceneTransition",
                     "GetInputList",
                     "CreateInput",
                     "SetInputSettings",
@@ -530,21 +623,102 @@ fn dispatch_request(
                 "sceneUuid": guard.current_scene_uuid,
             })),
         ),
-        "GetSceneList" => ok_response(
-            request_id,
-            request_type,
-            Some(json!({
-                "currentProgramSceneName": guard.current_scene,
-                "currentProgramSceneUuid": guard.current_scene_uuid,
-                "scenes": [
-                    {
-                        "sceneName": guard.current_scene,
-                        "sceneUuid": guard.current_scene_uuid,
-                        "sceneIndex": 0
-                    }
-                ]
-            })),
-        ),
+        "GetSceneList" => {
+            let scenes: Vec<Value> = guard
+                .scenes
+                .iter()
+                .enumerate()
+                .map(|(index, scene)| {
+                    json!({
+                        "sceneName": scene.name,
+                        "sceneUuid": scene.uuid,
+                        "sceneIndex": index
+                    })
+                })
+                .collect();
+            ok_response(
+                request_id,
+                request_type,
+                Some(json!({
+                    "currentProgramSceneName": guard.current_scene,
+                    "currentProgramSceneUuid": guard.current_scene_uuid,
+                    "scenes": scenes
+                })),
+            )
+        }
+        "SetCurrentProgramScene" => {
+            let scene_name = request_data.get("sceneName").and_then(Value::as_str);
+            let scene_uuid = request_data.get("sceneUuid").and_then(Value::as_str);
+
+            let Some(found) = guard
+                .scenes
+                .iter()
+                .find(|s| {
+                    scene_name.is_some_and(|n| s.name == n)
+                        || scene_uuid.is_some_and(|u| s.uuid == u)
+                })
+                .cloned()
+            else {
+                return err_response(request_id, request_type, 600, "Scene not found");
+            };
+
+            guard.current_scene = found.name.clone();
+            guard.current_scene_uuid = found.uuid;
+            recorded_requests
+                .lock()
+                .push(format!("SetCurrentProgramScene:{}", found.name));
+
+            ok_response(request_id, request_type, None)
+        }
+        "GetSceneTransitionList" => {
+            let current_transition = guard
+                .transitions
+                .iter()
+                .find(|t| t.name == guard.current_transition)
+                .cloned();
+            let transitions: Vec<Value> = guard
+                .transitions
+                .iter()
+                .map(|t| {
+                    json!({
+                        "transitionName": t.name,
+                        "transitionUuid": t.uuid,
+                        "transitionKind": t.kind,
+                        "transitionFixed": t.fixed,
+                        "transitionConfigurable": t.configurable,
+                    })
+                })
+                .collect();
+
+            ok_response(
+                request_id,
+                request_type,
+                Some(json!({
+                    "currentSceneTransitionName": current_transition.as_ref().map(|t| t.name.as_str()),
+                    "currentSceneTransitionUuid": current_transition.as_ref().map(|t| t.uuid.as_str()),
+                    "currentSceneTransitionKind": current_transition.as_ref().map(|t| t.kind.as_str()),
+                    "transitions": transitions,
+                })),
+            )
+        }
+        "SetCurrentSceneTransition" => {
+            let Some(transition_name) = request_data.get("transitionName").and_then(Value::as_str)
+            else {
+                return err_response(request_id, request_type, 300, "Missing transitionName");
+            };
+
+            let Some(found) = guard
+                .transitions
+                .iter()
+                .find(|t| t.name == transition_name)
+                .cloned()
+            else {
+                return err_response(request_id, request_type, 600, "Transition not found");
+            };
+
+            guard.current_transition = found.name;
+            ok_response(request_id, request_type, None)
+        }
         "GetInputList" => {
             let filter_kind = request_data.get("inputKind").and_then(Value::as_str);
             let inputs: Vec<Value> = guard

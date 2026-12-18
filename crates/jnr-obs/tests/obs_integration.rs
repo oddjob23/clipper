@@ -298,3 +298,71 @@ async fn wait_for_recording_ready_times_out_for_missing_file() {
         .expect_err("missing file should time out");
     assert!(err.to_string().contains("timed out waiting for recording file"));
 }
+
+#[tokio::test]
+async fn scene_listing_program_switching_and_transition_controls() {
+    let server = MockObsServer::start(MockObsConfig::default())
+        .await
+        .expect("start mock server");
+
+    let controller = ObsController::connect("127.0.0.1", server.port(), None)
+        .await
+        .expect("connect");
+
+    let scenes = controller.list_scenes().await.expect("list scenes");
+    assert_eq!(
+        scenes,
+        vec![
+            "League Gameplay".to_string(),
+            "Client / Lobby".to_string(),
+            "Ending / BRB".to_string(),
+        ]
+    );
+
+    controller
+        .set_program_scene("Client / Lobby")
+        .await
+        .expect("switch to Client / Lobby");
+    let lobby_status = controller.status().await.expect("query status in lobby");
+    assert_eq!(lobby_status.current_scene, Some("Client / Lobby".into()));
+
+    controller
+        .set_program_scene("League Gameplay")
+        .await
+        .expect("switch back to League Gameplay");
+    let gameplay_status = controller.status().await.expect("query status in gameplay");
+    assert_eq!(
+        gameplay_status.current_scene,
+        Some("League Gameplay".into())
+    );
+
+    let transitions = controller
+        .list_transitions()
+        .await
+        .expect("list transitions");
+    assert_eq!(
+        transitions,
+        vec![
+            "Cut".to_string(),
+            "Fade".to_string(),
+            "Stinger".to_string(),
+        ]
+    );
+
+    controller
+        .set_current_transition("Fade")
+        .await
+        .expect("set current transition to Fade");
+
+    let recorded_requests = server.recorded_requests();
+    assert!(recorded_requests.contains(&"SetCurrentProgramScene:Client / Lobby".to_string()));
+    assert!(recorded_requests.contains(&"SetCurrentProgramScene:League Gameplay".to_string()));
+
+    let cmds = server.recorded_commands();
+    assert!(cmds.iter().any(|c| {
+        c.request_type == "SetCurrentSceneTransition"
+            && c.request_data.get("transitionName") == Some(&json!("Fade"))
+    }));
+
+    server.shutdown();
+}
