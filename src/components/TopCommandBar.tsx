@@ -1,0 +1,81 @@
+import { Download, Loader2, Menu, Play } from "lucide-react";
+import type { StudioTabDef } from "./SidebarNav";
+
+interface TopCommandBarProps {
+  activeTabDef: StudioTabDef;
+  itemCountLabel: string;
+  isSimulating: boolean;
+  simulationStage: string | null;
+  onOpenMobileNav: () => void;
+  onOpenImport: () => void;
+  onSimulateMatch: () => void;
+}
+
+export function TopCommandBar({
+  activeTabDef,
+  itemCountLabel,
+  isSimulating,
+  simulationStage,
+  onOpenMobileNav,
+  onOpenImport,
+  onSimulateMatch,
+}: TopCommandBarProps) {
+  return (
+    <header className="sticky top-0 z-20 flex min-h-[52px] items-center justify-between gap-3 border-b border-hairline bg-canvas/95 px-4 py-1.5 backdrop-blur-sm sm:px-6">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <button
+          type="button"
+          onClick={onOpenMobileNav}
+          aria-label="Open studio navigation"
+          className="button-tertiary lg:hidden min-h-10 w-10 p-0"
+        >
+          <Menu className="h-4 w-4" aria-hidden="true" />
+        </button>
+
+        <div className="flex min-w-0 items-baseline gap-2.5">
+          <h1 className="truncate text-[15px] font-semibold tracking-[-0.02em] text-ink">
+            {activeTabDef.label}
+          </h1>
+          <span className="hidden truncate text-[12px] text-ink-subtle sm:inline tabular-nums">
+            {itemCountLabel}
+          </span>
+        </div>
+      </div>
+
+      <div className="flex shrink-0 items-center gap-2">
+        <button
+          type="button"
+          onClick={onOpenImport}
+          className="button-secondary hidden sm:inline-flex"
+        >
+          <Download className="h-3.5 w-3.5 text-ink-subtle" aria-hidden="true" />
+          <span>Import Short / URL</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onSimulateMatch}
+          disabled={isSimulating}
+          className="button-primary min-w-[148px]"
+        >
+          {isSimulating ? (
+            <>
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              <span className="tabular-nums truncate max-w-[180px]">
+                {simulationStage || "Simulating…"}
+              </span>
+            </>
+          ) : (
+            <>
+              <Play
+                className="h-3.5 w-3.5 translate-x-[0.5px] fill-current"
+                aria-hidden="true"
+              />
+              <span>Simulate Match</span>
+            </>
+          )}
+        </button>
+      </div>
+    </header>
+  );
+}
