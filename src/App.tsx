@@ -10,6 +10,7 @@ import {
 import { SniperChamberView } from "./components/SniperChamberView";
 import { TopCommandBar } from "./components/TopCommandBar";
 import {
+  formatClipHeading,
   getDashboardState,
   isTauriRuntime,
   listClips,
@@ -190,9 +191,7 @@ export function App() {
         return prev;
       }
       const next = [...prev, clip.id];
-      notify(
-        `Added vs ${clip.enemy_champion ?? "Opponent"} to Slot ${next.length}.`
-      );
+      notify(`Added ${formatClipHeading(clip)} to Slot ${next.length}.`);
       return next;
     });
   };

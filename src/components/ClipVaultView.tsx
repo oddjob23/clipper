@@ -12,22 +12,30 @@ import {
   MessageSquare,
   Minus,
   Plus,
+  Save,
   Scissors,
   Search,
   Share2,
   Sparkles,
   ThumbsUp,
+  Wand2,
 } from "lucide-react";
 import {
+  EDIT_TEMPLATE_OPTIONS,
+  applyClipTemplate,
+  formatClipHeading,
+  formatEditTemplateLabel,
   importEditedShorts,
   importYoutubeShort,
   retrimClip,
   runDemoRecoverEditedMontage,
+  updateClipMetadata,
 } from "../lib/bridge";
 import { copyToClipboard, formatSeconds, formatTagLabel } from "../lib/format";
 import type {
   ClipFilter,
   ClipRecord,
+  EditTemplate,
   PlayTag,
   RecoveredShortImportResult,
 } from "../types/contracts";
@@ -51,6 +59,14 @@ const TAG_FILTERS: { value: PlayTag | null; label: string }[] = [
   { value: "clutch_low_hp", label: "Low-HP Clutch" },
   { value: "multikill", label: "Multikill" },
   { value: "recovered", label: "Recovered" },
+];
+
+const EDITABLE_METADATA_TAGS: { value: PlayTag; label: string }[] = [
+  { value: "curtain_call", label: "Ult / Sniper" },
+  { value: "solo1v1", label: "1v1 Solo" },
+  { value: "clutch_low_hp", label: "Low-HP Clutch" },
+  { value: "multikill", label: "Multikill" },
+  { value: "objective_steal", label: "Objective Steal" },
 ];
 
 function displayTagLabel(tag: PlayTag): string {
@@ -80,6 +96,13 @@ export function ClipVaultView({
   const [trimStart, setTrimStart] = useState(0);
   const [trimEnd, setTrimEnd] = useState(10);
   const [isRetrimming, setIsRetrimming] = useState(false);
+  const [selectedTemplate, setSelectedTemplate] =
+    useState<EditTemplate>("jnr_signature");
+  const [isApplyingTemplate, setIsApplyingTemplate] = useState(false);
+  const [metaEnemyChampion, setMetaEnemyChampion] = useState("");
+  const [metaTags, setMetaTags] = useState<PlayTag[]>([]);
+  const [metaTitle, setMetaTitle] = useState("");
+  const [isSavingMetadata, setIsSavingMetadata] = useState(false);
   const [copiedClipId, setCopiedClipId] = useState<string | null>(null);
 
   // Inline Import & Recovery panel state
@@ -110,6 +133,10 @@ export function ClipVaultView({
     if (selectedClip) {
       setTrimStart(selectedClip.trim_start_sec);
       setTrimEnd(selectedClip.trim_end_sec);
+      setSelectedTemplate(selectedClip.edit_template ?? "jnr_signature");
+      setMetaEnemyChampion(selectedClip.enemy_champion ?? "");
+      setMetaTags(selectedClip.tags);
+      setMetaTitle(selectedClip.suggested_title);
     }
   }, [selectedClip]);
 
@@ -164,6 +191,59 @@ export function ClipVaultView({
       );
     } finally {
       setIsRetrimming(false);
+    }
+  };
+
+  const handleApplyTemplate = async () => {
+    if (!selectedClip) return;
+    setIsApplyingTemplate(true);
+    try {
+      const updated = await applyClipTemplate(
+        selectedClip.id,
+        selectedTemplate
+      );
+      setSelectedClipId(updated.id);
+      await onClipsUpdated();
+      onNotify(
+        `Applied ${formatEditTemplateLabel(updated.edit_template)} and re-rendered 9:16 Short.`
+      );
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : "Failed to apply editing template."
+      );
+    } finally {
+      setIsApplyingTemplate(false);
+    }
+  };
+
+  const handleToggleMetaTag = (tag: PlayTag) => {
+    setMetaTags((prev) =>
+      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
+    );
+  };
+
+  const handleSaveMetadata = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedClip) return;
+    setIsSavingMetadata(true);
+    try {
+      const nextEnemy = metaEnemyChampion.trim() || null;
+      const nextTitle = metaTitle.trim() || selectedClip.suggested_title;
+      const updated = await updateClipMetadata(
+        selectedClip.id,
+        nextEnemy,
+        metaTags,
+        nextTitle
+      );
+      setSelectedClipId(updated.id);
+      await onClipsUpdated();
+      onNotify(`Saved metadata for ${formatClipHeading(updated)}.`);
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : "Failed to save clip metadata."
+      );
+    } finally {
+      setIsSavingMetadata(false);
     }
   };
 
@@ -628,7 +708,7 @@ export function ClipVaultView({
               </p>
             </div>
           ) : (
-            <ul className="max-h-[620px] space-y-2 overflow-y-auto pr-1">
+            <ul className="max-h-[820px] space-y-2 overflow-y-auto pr-1">
               {clips.map((clip) => {
                 const isSelected = selectedClip?.id === clip.id;
                 const trimLen = Math.max(
@@ -663,13 +743,14 @@ export function ClipVaultView({
                           {clip.thumbnail_url ? (
                             <img
                               src={clip.thumbnail_url}
-                              alt={`vs ${clip.enemy_champion ?? "Opponent"}`}
+                              alt={formatClipHeading(clip)}
                               className="img-hairline h-full w-full rounded-sm object-cover"
                             />
                           ) : (
                             <div className="img-hairline flex h-full w-full flex-col items-center justify-center rounded-sm bg-canvas px-1.5 text-center">
-                              <span className="font-mono text-[10px] font-medium text-ink-muted">
-                                {clip.enemy_champion ?? "CLIP"}
+                              <span className="truncate max-w-full font-mono text-[10px] font-medium text-ink-muted">
+                                {clip.enemy_champion?.trim() ||
+                                  formatClipHeading(clip)}
                               </span>
                               <span className="font-mono text-[9px] text-ink-tertiary">
                                 9:16
@@ -684,7 +765,10 @@ export function ClipVaultView({
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="text-[12px] font-semibold text-ink">
-                              vs {clip.enemy_champion ?? "Unknown"}
+                              {formatClipHeading(clip)}
+                            </span>
+                            <span className="rounded-xs border border-hairline bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+                              {formatEditTemplateLabel(clip.edit_template)}
                             </span>
                             {clip.is_recovered_from_short && (
                               <span className="rounded-xs border border-hairline bg-surface-3 px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
@@ -842,7 +926,7 @@ export function ClipVaultView({
                         aria-hidden="true"
                       />
                       <p className="text-[13px] font-medium text-ink">
-                        vs {selectedClip.enemy_champion ?? "Opponent"}
+                        {formatClipHeading(selectedClip)}
                       </p>
                       <p className="tabular-nums font-mono text-[11px] text-ink-subtle">
                         {formatSeconds(trimStart)} → {formatSeconds(trimEnd)}
@@ -1082,6 +1166,83 @@ export function ClipVaultView({
                   </>
                 )}
               </button>
+
+              {/* Editing Template Picker */}
+              <div className="space-y-2.5 border-t border-hairline pt-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-[12px] font-medium text-ink">
+                    <Wand2
+                      className="h-3.5 w-3.5 text-ink-subtle"
+                      aria-hidden="true"
+                    />
+                    <span>Editing Template</span>
+                  </span>
+                  <span className="rounded-xs border border-hairline bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+                    {formatEditTemplateLabel(selectedClip.edit_template)}
+                  </span>
+                </div>
+
+                <div
+                  role="radiogroup"
+                  aria-label="Editing template"
+                  className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+                >
+                  {EDIT_TEMPLATE_OPTIONS.map((tpl) => {
+                    const active = selectedTemplate === tpl.value;
+                    return (
+                      <button
+                        key={tpl.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => setSelectedTemplate(tpl.value)}
+                        className={`flex flex-col items-start gap-1 rounded-md border p-2.5 text-left transition-colors active:scale-[0.98] ${
+                          active
+                            ? "border-hairline-strong bg-surface-2"
+                            : "border-hairline bg-canvas hover:border-hairline-strong hover:bg-surface-2/60"
+                        }`}
+                      >
+                        <div className="flex w-full items-center justify-between gap-2">
+                          <span className="text-[12px] font-medium text-ink">
+                            {tpl.label}
+                          </span>
+                          <span
+                            aria-hidden="true"
+                            className={`h-2 w-2 shrink-0 rounded-full ${
+                              active ? "bg-primary" : "bg-hairline-strong"
+                            }`}
+                          />
+                        </div>
+                        <span className="text-[11px] leading-snug text-ink-subtle">
+                          {tpl.description}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleApplyTemplate}
+                  disabled={isApplyingTemplate}
+                  className="button-primary w-full"
+                >
+                  {isApplyingTemplate ? (
+                    <>
+                      <Loader2
+                        className="h-3.5 w-3.5 animate-spin"
+                        aria-hidden="true"
+                      />
+                      <span>Applying Template…</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Apply Template &amp; Re-render</span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           ) : (
             <p className="text-center text-[12px] text-ink-subtle">
@@ -1099,13 +1260,18 @@ export function ClipVaultView({
           ) : (
             <>
               <div className="space-y-4">
-                <div>
-                  <h2 className="text-[14px] font-semibold tracking-[-0.01em] text-ink">
-                    Metadata Inspector
-                  </h2>
-                  <p className="mt-0.5 text-[12px] text-ink-subtle">
-                    Shorts packaging &amp; capture telemetry
-                  </p>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h2 className="text-[14px] font-semibold tracking-[-0.01em] text-ink">
+                      Metadata Inspector
+                    </h2>
+                    <p className="mt-0.5 text-[12px] text-ink-subtle">
+                      Shorts packaging &amp; capture telemetry
+                    </p>
+                  </div>
+                  <span className="rounded-xs border border-hairline bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+                    {formatEditTemplateLabel(selectedClip.edit_template)}
+                  </span>
                 </div>
 
                 {/* Copyable Title + Hashtags */}
@@ -1144,6 +1310,103 @@ export function ClipVaultView({
                   </p>
                 </div>
 
+                {/* Quick Clip Metadata Editor */}
+                <form
+                  onSubmit={handleSaveMetadata}
+                  className="linear-card-elevated space-y-3 p-3.5"
+                >
+                  <span className="block text-[11px] font-medium uppercase tracking-[0.04em] text-ink-tertiary">
+                    Quick Clip Metadata Editor
+                  </span>
+
+                  <div>
+                    <label
+                      htmlFor="meta-enemy-champion"
+                      className="block text-[11px] font-medium text-ink-muted"
+                    >
+                      Enemy Champion
+                    </label>
+                    <input
+                      id="meta-enemy-champion"
+                      type="text"
+                      value={metaEnemyChampion}
+                      onChange={(e) => setMetaEnemyChampion(e.target.value)}
+                      placeholder="e.g. Caitlyn, Ezreal"
+                      className="text-input mt-1 min-h-9 py-1.5 text-[12px]"
+                    />
+                  </div>
+
+                  <div>
+                    <span className="block text-[11px] font-medium text-ink-muted">
+                      Play Tags
+                    </span>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {EDITABLE_METADATA_TAGS.map((tagOpt) => {
+                        const active = metaTags.includes(tagOpt.value);
+                        return (
+                          <button
+                            key={tagOpt.value}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => handleToggleMetaTag(tagOpt.value)}
+                            className={`inline-flex min-h-7 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors active:scale-[0.96] ${
+                              active
+                                ? "border-hairline-strong bg-surface-3 text-ink"
+                                : "border-hairline bg-canvas text-ink-subtle hover:border-hairline-strong hover:text-ink-muted"
+                            }`}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={`h-1.5 w-1.5 rounded-full ${
+                                active ? "bg-primary" : "bg-ink-tertiary"
+                              }`}
+                            />
+                            <span>{tagOpt.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="meta-clip-title"
+                      className="block text-[11px] font-medium text-ink-muted"
+                    >
+                      Title
+                    </label>
+                    <input
+                      id="meta-clip-title"
+                      type="text"
+                      value={metaTitle}
+                      onChange={(e) => setMetaTitle(e.target.value)}
+                      placeholder="Enter Shorts title…"
+                      className="text-input mt-1 min-h-9 py-1.5 text-[12px]"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isSavingMetadata}
+                    className="button-secondary w-full min-h-9 py-1.5 text-[12px]"
+                  >
+                    {isSavingMetadata ? (
+                      <>
+                        <Loader2
+                          className="h-3.5 w-3.5 animate-spin"
+                          aria-hidden="true"
+                        />
+                        <span>Saving Metadata…</span>
+                      </>
+                    ) : (
+                      <>
+                        <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Save Metadata</span>
+                      </>
+                    )}
+                  </button>
+                </form>
+
                 {/* Telemetry Readout Grid */}
                 <div className="linear-card-elevated p-3.5 space-y-2.5">
                   <span className="block text-[11px] font-medium uppercase tracking-[0.04em] text-ink-tertiary">
@@ -1154,7 +1417,7 @@ export function ClipVaultView({
                     <div>
                       <dt className="text-ink-subtle">Enemy Champion</dt>
                       <dd className="mt-0.5 font-medium text-ink">
-                        {selectedClip.enemy_champion ?? "Unknown"}
+                        {selectedClip.enemy_champion?.trim() || "Unassigned"}
                       </dd>
                     </div>
                     <div>
