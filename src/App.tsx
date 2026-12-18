@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Crosshair, Film, Music, Tv } from "lucide-react";
 import { ClipVaultView } from "./components/ClipVaultView";
 import { MusicSettingsView } from "./components/MusicSettingsView";
 import { ObsOverlaysView } from "./components/ObsOverlaysView";
+import {
+  STUDIO_TABS,
+  SidebarNav,
+  type StudioTabId,
+} from "./components/SidebarNav";
 import { SniperChamberView } from "./components/SniperChamberView";
-import { StatusTopBar } from "./components/StatusTopBar";
+import { TopCommandBar } from "./components/TopCommandBar";
 import {
   getDashboardState,
   isTauriRuntime,
@@ -22,22 +26,17 @@ import type {
   MusicTrack,
 } from "./types/contracts";
 
-type StudioTabId = "clips" | "chamber" | "obs" | "settings";
-
-interface TabDef {
-  id: StudioTabId;
-  label: string;
+interface SimulationProgressPayload {
+  stage?: string;
+  detail?: string;
+  percent?: number;
 }
-
-const STUDIO_TABS: TabDef[] = [
-  { id: "clips", label: "Clip Vault" },
-  { id: "chamber", label: "Sniper Chamber" },
-  { id: "obs", label: "OBS & Overlays" },
-  { id: "settings", label: "Music & Mix" },
-];
 
 export function App() {
   const [activeTab, setActiveTab] = useState<StudioTabId>("clips");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [importPanelOpen, setImportPanelOpen] = useState(false);
+
   const [dashboard, setDashboard] = useState<DashboardState | null>(null);
   const [clips, setClips] = useState<ClipRecord[]>([]);
   const [allClipsForChamber, setAllClipsForChamber] = useState<ClipRecord[]>(
@@ -53,15 +52,10 @@ export function App() {
 
   const [chamberClipIds, setChamberClipIds] = useState<string[]>([]);
   const [isSimulating, setIsSimulating] = useState(false);
+  const [simulationStage, setSimulationStage] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const tabRefs = useRef<Record<StudioTabId, HTMLButtonElement | null>>({
-    clips: null,
-    chamber: null,
-    obs: null,
-    settings: null,
-  });
   const toastTimerRef = useRef<number | null>(null);
 
   const notify = useCallback((message: string) => {
@@ -126,9 +120,16 @@ export function App() {
     let active = true;
     let unlisten: (() => void) | undefined;
 
-    void subscribeToStudioEvents((eventName) => {
+    void subscribeToStudioEvents((eventName, payload) => {
       if (!active) return;
-      if (
+      if (eventName === "simulation:progress") {
+        const progress = (payload ?? {}) as SimulationProgressPayload;
+        if (progress.stage) {
+          setSimulationStage(progress.stage);
+        } else if (progress.detail) {
+          setSimulationStage(progress.detail);
+        }
+      } else if (
         eventName === "dashboard:updated" ||
         eventName === "overlay:updated"
       ) {
@@ -156,11 +157,12 @@ export function App() {
 
   const handleSimulateMatch = async () => {
     setIsSimulating(true);
+    setSimulationStage("Simulating match…");
     try {
       const result = await runDemoMatchSimulation();
       await Promise.all([refreshDashboard(), refreshClips()]);
       notify(
-        `Simulated Jhin match (${result.match_id}): captured ${result.clips.length} highlight clip${result.clips.length === 1 ? "" : "s"}.`
+        `Simulated match (${result.match_id}): captured ${result.clips.length} highlight clip${result.clips.length === 1 ? "" : "s"}.`
       );
     } catch (err) {
       notify(
@@ -168,23 +170,28 @@ export function App() {
       );
     } finally {
       setIsSimulating(false);
+      setSimulationStage(null);
     }
+  };
+
+  const handleOpenImportFromBar = () => {
+    setActiveTab("clips");
+    setImportPanelOpen(true);
   };
 
   const handleAddToChamber = (clip: ClipRecord) => {
     setChamberClipIds((prev) => {
       if (prev.includes(clip.id)) {
-        notify("Clip is already loaded in the Sniper Chamber.");
+        notify("Clip is already loaded in the Montage Builder.");
         return prev;
       }
       if (prev.length >= 4) {
-        notify("Sniper Chamber is full (4/4). Remove a shot to swap.");
+        notify("Montage timeline is full (4/4). Remove a slot to swap.");
         return prev;
       }
       const next = [...prev, clip.id];
-      const numerals = ["I", "II", "III", "IV"];
       notify(
-        `Loaded vs ${clip.enemy_champion ?? "Enemy"} into Shot ${numerals[next.length - 1]}.`
+        `Added vs ${clip.enemy_champion ?? "Opponent"} to Slot ${next.length}.`
       );
       return next;
     });
@@ -213,7 +220,7 @@ export function App() {
       return;
     }
     setChamberClipIds(picked);
-    notify(`Loaded ${picked.length}/4 shots into the Sniper Chamber.`);
+    notify(`Loaded ${picked.length}/4 clips into Montage Builder.`);
   };
 
   const handleReorderChamber = (fromIdx: number, toIdx: number) => {
@@ -230,58 +237,22 @@ export function App() {
     setChamberClipIds((prev) => prev.filter((id) => id !== clipId));
   };
 
-  const handleTabKeyDown = (
-    e: React.KeyboardEvent<HTMLButtonElement>,
-    idx: number
-  ) => {
-    let nextIdx: number | null = null;
-    if (e.key === "ArrowRight") {
-      nextIdx = (idx + 1) % STUDIO_TABS.length;
-    } else if (e.key === "ArrowLeft") {
-      nextIdx = (idx - 1 + STUDIO_TABS.length) % STUDIO_TABS.length;
-    } else if (e.key === "Home") {
-      nextIdx = 0;
-    } else if (e.key === "End") {
-      nextIdx = STUDIO_TABS.length - 1;
-    }
-
-    if (nextIdx !== null) {
-      e.preventDefault();
-      const targetTab = STUDIO_TABS[nextIdx];
-      setActiveTab(targetTab.id);
-      tabRefs.current[targetTab.id]?.focus();
-    }
-  };
-
   const chamberClips = chamberClipIds
     .map((id) => allClipsForChamber.find((c) => c.id === id))
     .filter((c): c is ClipRecord => Boolean(c));
 
-  const renderTabIcon = (id: StudioTabId) => {
-    switch (id) {
-      case "clips":
-        return <Film className="h-4 w-4" aria-hidden="true" />;
-      case "chamber":
-        return <Crosshair className="h-4 w-4" aria-hidden="true" />;
-      case "obs":
-        return <Tv className="h-4 w-4" aria-hidden="true" />;
-      case "settings":
-        return <Music className="h-4 w-4" aria-hidden="true" />;
-    }
-  };
-
   if (loadError) {
     return (
-      <main className="mx-auto flex min-h-screen max-w-2xl items-center justify-center p-6">
-        <div className="virtuoso-panel w-full rounded-[20px] p-6 text-center">
-          <h1 className="text-lg font-semibold text-[#f3a6ae]">
+      <main className="mx-auto flex min-h-screen max-w-xl items-center justify-center bg-canvas p-6">
+        <div className="linear-card w-full p-6 text-center">
+          <h1 className="text-[18px] font-semibold tracking-[-0.02em] text-ink">
             Unable to Load Clipper Studio
           </h1>
-          <p className="mt-2 text-sm text-zinc-300">{loadError}</p>
+          <p className="mt-2 text-[13px] text-ink-subtle">{loadError}</p>
           <button
             type="button"
             onClick={() => void refreshAll()}
-            className="mt-4 inline-flex min-h-10 items-center justify-center rounded-xl bg-[#D4AF37] px-4 py-2 text-xs font-semibold text-[#08090D] active:scale-[0.96] transition-transform"
+            className="button-primary mt-5"
           >
             Retry Connection
           </button>
@@ -292,168 +263,134 @@ export function App() {
 
   if (!dashboard) {
     return (
-      <main className="mx-auto flex min-h-screen max-w-2xl items-center justify-center p-6">
-        <div className="virtuoso-panel flex items-center gap-3 rounded-[20px] px-6 py-5 text-sm text-zinc-300">
-          <img
-            src="/assets/virtuoso-crest.png"
-            alt=""
-            className="img-hairline h-8 w-8 rounded-lg object-cover"
-          />
-          <span>Initializing Clipper Virtuoso Studio…</span>
+      <main className="mx-auto flex min-h-screen max-w-xl items-center justify-center bg-canvas p-6">
+        <div className="linear-card flex items-center gap-3 px-5 py-4 text-[13px] text-ink-muted">
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            aria-hidden="true"
+          >
+            <polygon
+              points="12,2.5 21,8 21,16 12,21.5 3,16 3,8"
+              stroke="var(--color-primary)"
+              strokeWidth="1.75"
+              strokeLinejoin="round"
+            />
+            <circle cx="12" cy="12" r="3.25" fill="var(--color-primary)" />
+          </svg>
+          <span>Initializing Clipper Studio…</span>
         </div>
       </main>
     );
   }
 
-  const tabsNav = (
-    <nav aria-label="Studio workspace navigation">
-      <div
-        role="tablist"
-        aria-label="Studio workspace views"
-        className="flex flex-nowrap items-center gap-1 overflow-x-auto"
-      >
-        {STUDIO_TABS.map((tab, idx) => {
-          const isSelected = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              ref={(el) => {
-                tabRefs.current[tab.id] = el;
-              }}
-              type="button"
-              role="tab"
-              id={`tab-${tab.id}`}
-              aria-selected={isSelected}
-              aria-controls={`panel-${tab.id}`}
-              tabIndex={isSelected ? 0 : -1}
-              onClick={() => setActiveTab(tab.id)}
-              onKeyDown={(e) => handleTabKeyDown(e, idx)}
-              className={`studio-tab inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition-colors ${
-                isSelected
-                  ? "text-[#D4AF37]"
-                  : "text-zinc-400 hover:text-zinc-100"
-              }`}
-            >
-              {renderTabIcon(tab.id)}
-              <span>{tab.label}</span>
-              {tab.id === "clips" && (
-                <span className="tabular-nums rounded-md bg-white/8 px-1.5 py-0.5 text-[11px] text-zinc-300">
-                  {dashboard.clips_count}
-                </span>
-              )}
-              {tab.id === "chamber" && (
-                <span
-                  className={`tabular-nums rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${
-                    chamberClipIds.length === 4
-                      ? "bg-[#C83E4D]/25 text-[#f3a6ae]"
-                      : "bg-white/8 text-zinc-300"
-                  }`}
-                >
-                  {chamberClipIds.length}/4
-                </span>
-              )}
-              {tab.id === "obs" && dashboard.overlay.obs_connected && (
-                <span
-                  className="h-1.5 w-1.5 rounded-full bg-emerald-400"
-                  aria-hidden="true"
-                />
-              )}
-            </button>
-          );
-        })}
-      </div>
-    </nav>
-  );
+  const activeTabDef =
+    STUDIO_TABS.find((t) => t.id === activeTab) ?? STUDIO_TABS[0];
+
+  const getItemCountLabel = () => {
+    switch (activeTab) {
+      case "clips":
+        return `${dashboard.clips_count} clip${dashboard.clips_count === 1 ? "" : "s"} · ${activeTabDef.subtitle}`;
+      case "chamber":
+        return `${chamberClips.length}/4 loaded · ${montages.length} rendered`;
+      case "obs":
+        return `${dashboard.overlay.obs_connected ? "OBS connected" : "OBS standby"} · ${dashboard.overlay_url}`;
+      case "settings":
+        return `${musicTracks.length} track${musicTracks.length === 1 ? "" : "s"} · Part #${dashboard.settings.next_sniper_part_number}`;
+    }
+  };
 
   return (
-    <div className="min-h-screen bg-[#08090D] text-zinc-100">
-      {/* Unified Command Deck Header w/ Nano Banana Atmospheric Backdrop */}
-      <header className="sticky top-0 z-20 overflow-hidden border-b border-white/8 bg-[#08090D]/92 backdrop-blur-md">
-        <img
-          src="/assets/stage-atmosphere.png"
-          alt=""
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-35 mix-blend-screen"
+    <div className="flex min-h-screen bg-canvas text-ink">
+      <SidebarNav
+        activeTab={activeTab}
+        dashboard={dashboard}
+        chamberCount={chamberClips.length}
+        isPreviewMock={!isTauriRuntime()}
+        mobileOpen={mobileNavOpen}
+        onSelectTab={setActiveTab}
+        onCloseMobile={() => setMobileNavOpen(false)}
+      />
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <TopCommandBar
+          activeTabDef={activeTabDef}
+          itemCountLabel={getItemCountLabel()}
+          isSimulating={isSimulating}
+          simulationStage={simulationStage}
+          onOpenMobileNav={() => setMobileNavOpen(true)}
+          onOpenImport={handleOpenImportFromBar}
+          onSimulateMatch={handleSimulateMatch}
         />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-[#08090D]/40 to-[#08090D]/95"
-        />
-        <div className="relative mx-auto max-w-[1520px]">
-          <StatusTopBar
-            dashboard={dashboard}
-            isSimulating={isSimulating}
-            isPreviewMock={!isTauriRuntime()}
-            onSimulateMatch={handleSimulateMatch}
-            tabsSlot={tabsNav}
-          />
-        </div>
-      </header>
 
-      {/* Active Workspace Panel */}
-      <main className="mx-auto max-w-[1520px] px-4 py-4 sm:px-6">
-        <div
-          role="tabpanel"
-          id={`panel-${activeTab}`}
-          aria-labelledby={`tab-${activeTab}`}
-        >
-          {activeTab === "clips" && (
-            <ClipVaultView
-              clips={clips}
-              filter={clipFilter}
-              chamberClipIds={chamberClipIds}
-              onFilterChange={setClipFilter}
-              onClipsUpdated={async () => {
-                await Promise.all([refreshClips(), refreshDashboard()]);
-              }}
-              onAddToChamber={handleAddToChamber}
-              onNotify={notify}
-            />
-          )}
+        <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-4 sm:px-6 sm:py-5">
+          <div
+            role="tabpanel"
+            id={`panel-${activeTab}`}
+            aria-labelledby={`tab-${activeTab}`}
+          >
+            {activeTab === "clips" && (
+              <ClipVaultView
+                clips={clips}
+                filter={clipFilter}
+                chamberClipIds={chamberClipIds}
+                importPanelOpen={importPanelOpen}
+                onSetImportPanelOpen={setImportPanelOpen}
+                onFilterChange={setClipFilter}
+                onClipsUpdated={async () => {
+                  await Promise.all([refreshClips(), refreshDashboard()]);
+                }}
+                onAddToChamber={handleAddToChamber}
+                onNotify={notify}
+              />
+            )}
 
-          {activeTab === "chamber" && (
-            <SniperChamberView
-              chamberClips={chamberClips}
-              availableClips={allClipsForChamber}
-              nextPartNumber={dashboard.settings.next_sniper_part_number}
-              musicTracks={musicTracks}
-              montages={montages}
-              onReorderChamber={handleReorderChamber}
-              onRemoveFromChamber={handleRemoveFromChamber}
-              onAddToChamber={handleAddToChamber}
-              onAutoLoadChamber={handleAutoLoadChamber}
-              onClearChamber={() => setChamberClipIds([])}
-              onMontageBuilt={async () => {
-                await Promise.all([
-                  refreshMontages(),
-                  refreshClips(),
-                  refreshDashboard(),
-                ]);
-              }}
-              onGoToVault={() => setActiveTab("clips")}
-              onNotify={notify}
-            />
-          )}
+            {activeTab === "chamber" && (
+              <SniperChamberView
+                chamberClips={chamberClips}
+                availableClips={allClipsForChamber}
+                nextPartNumber={dashboard.settings.next_sniper_part_number}
+                musicTracks={musicTracks}
+                montages={montages}
+                onReorderChamber={handleReorderChamber}
+                onRemoveFromChamber={handleRemoveFromChamber}
+                onAddToChamber={handleAddToChamber}
+                onAutoLoadChamber={handleAutoLoadChamber}
+                onClearChamber={() => setChamberClipIds([])}
+                onMontageBuilt={async () => {
+                  await Promise.all([
+                    refreshMontages(),
+                    refreshClips(),
+                    refreshDashboard(),
+                  ]);
+                }}
+                onGoToVault={() => setActiveTab("clips")}
+                onNotify={notify}
+              />
+            )}
 
-          {activeTab === "obs" && (
-            <ObsOverlaysView
-              dashboard={dashboard}
-              onRefreshDashboard={refreshDashboard}
-              onNotify={notify}
-            />
-          )}
+            {activeTab === "obs" && (
+              <ObsOverlaysView
+                dashboard={dashboard}
+                onRefreshDashboard={refreshDashboard}
+                onNotify={notify}
+              />
+            )}
 
-          {activeTab === "settings" && (
-            <MusicSettingsView
-              settings={dashboard.settings}
-              musicTracks={musicTracks}
-              onTracksUpdated={refreshTracks}
-              onSettingsUpdated={refreshDashboard}
-              onNotify={notify}
-            />
-          )}
-        </div>
-      </main>
+            {activeTab === "settings" && (
+              <MusicSettingsView
+                settings={dashboard.settings}
+                musicTracks={musicTracks}
+                onTracksUpdated={refreshTracks}
+                onSettingsUpdated={refreshDashboard}
+                onNotify={notify}
+              />
+            )}
+          </div>
+        </main>
+      </div>
 
       {/* Non-blocking live toast feedback */}
       <div
@@ -462,8 +399,12 @@ export function App() {
         className="pointer-events-none fixed bottom-5 right-5 z-30 max-w-sm"
       >
         {toastMessage && (
-          <div className="virtuoso-panel pointer-events-auto rounded-2xl border border-[#D4AF37]/35 px-4 py-3 text-xs font-medium text-zinc-100">
-            {toastMessage}
+          <div className="linear-card-elevated pointer-events-auto flex items-center gap-2.5 px-3.5 py-2.5 text-[12px] font-medium text-ink">
+            <span
+              className="h-2 w-2 shrink-0 rounded-full bg-primary"
+              aria-hidden="true"
+            />
+            <span>{toastMessage}</span>
           </div>
         )}
       </div>
