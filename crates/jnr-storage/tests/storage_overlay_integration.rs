@@ -167,16 +167,40 @@ fn sqlite_crud_filtering_montage_marking_and_sniper_part_increment() {
     assert_eq!(recovered.len(), 2);
     assert!(recovered.iter().all(|c| c.tags.contains(&PlayTag::Recovered)));
 
-    // Filter by enemy_champion (case-insensitive) + PlayTag::Recovered
+    // Filter by enemy_champion (case-insensitive substring) + PlayTag::Recovered
     let recovered_lux = db
         .list_clips(&ClipFilter {
             tag: Some(PlayTag::Recovered),
-            enemy_champion: Some("lux".to_string()),
+            enemy_champion: Some("lu".to_string()),
             unused_only: false,
         })
-        .expect("list recovered lux clips");
+        .expect("list recovered lux clips via substring");
     assert_eq!(recovered_lux.len(), 1);
     assert_eq!(recovered_lux[0].id, "clip-c");
+
+    // Thumbnail, preserve_original_audio, delete_clip, delete_montage
+    db.update_clip_thumbnail("clip-b", "http://127.0.0.1:3844/media/thumbs/custom.png")
+        .expect("update_clip_thumbnail");
+    db.update_clip_preserve_audio("clip-b", false)
+        .expect("update_clip_preserve_audio");
+    let updated_b = db.get_clip("clip-b").expect("get_clip").expect("clip-b");
+    assert_eq!(
+        updated_b.thumbnail_url.as_deref(),
+        Some("http://127.0.0.1:3844/media/thumbs/custom.png")
+    );
+    assert!(!updated_b.preserve_original_audio);
+
+    let clip_to_del = ClipRecord {
+        id: "clip-temp-delete".to_string(),
+        ..clip_b.clone()
+    };
+    db.upsert_clip(&clip_to_del).expect("upsert temp clip");
+    let deleted_clip = db
+        .delete_clip("clip-temp-delete")
+        .expect("delete_clip")
+        .expect("deleted clip present");
+    assert_eq!(deleted_clip.id, "clip-temp-delete");
+    assert!(db.get_clip("clip-temp-delete").expect("get deleted").is_none());
 
     // Music tracks & Montage marking
     let track = MusicTrack {
@@ -412,11 +436,23 @@ async fn overlay_server_html_state_websocket_and_media_byte_range() {
     let ws_initial: OverlayState = serde_json::from_str(&first_text).expect("parse ws initial");
     assert_eq!(ws_initial, initial_state);
 
-    // Push state update + alert
+    // Push state update + alert + HUD/Queue visibility flags
     handle.update_state(|s| {
         s.in_active_match = true;
         s.curtain_call_snipes_today = 4;
+        s.show_hud_pill = false;
+        s.show_queue_reel = false;
     });
+    let hidden_state: OverlayState = client
+        .get(format!("{}/api/state", handle.base_url()))
+        .send()
+        .await
+        .expect("GET /api/state hidden flags")
+        .json()
+        .await
+        .expect("parse hidden OverlayState");
+    assert!(!hidden_state.show_hud_pill);
+    assert!(!hidden_state.show_queue_reel);
     let alert = new_overlay_alert("curtain_call", "IV — FOUR!", "CURTAIN CALL SNIPE ON LUX");
     handle.push_alert(alert.clone());
 

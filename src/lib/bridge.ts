@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import type {
   AppSettings,
   AudioWaveformPeaks,
@@ -376,7 +377,9 @@ const mockStore: MockStore = {
       current_deaths: 1,
       current_assists: 4,
       curtain_call_snipes_today: 4,
+      show_hud_pill: true,
       show_minimap_cover: true,
+      show_queue_reel: true,
       queue_reel_urls: [],
       last_alert: {
         id: "alert-seed-4",
@@ -589,6 +592,117 @@ export async function importEditedShorts(
   return structuredClone(results);
 }
 
+export async function pickMediaFiles(opts: {
+  title: string;
+  multiple?: boolean;
+  extensions: string[];
+  filterName: string;
+}): Promise<string[]> {
+  if (!isTauriRuntime()) {
+    return [];
+  }
+  const selected = await openDialog({
+    title: opts.title,
+    multiple: Boolean(opts.multiple),
+    filters: [{ name: opts.filterName, extensions: opts.extensions }],
+  });
+  if (!selected) return [];
+  return Array.isArray(selected) ? selected : [selected];
+}
+
+export async function openPathInExplorer(path: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("open_in_file_manager", { path });
+}
+
+export async function importRawClips(paths: string[]): Promise<ClipRecord[]> {
+  if (isTauriRuntime()) {
+    return invoke<ClipRecord[]>("import_raw_clips", { paths });
+  }
+  await delay(320);
+  const cleanPaths = paths.map((p) => p.trim()).filter(Boolean);
+  const created: ClipRecord[] = cleanPaths.map((src, idx) => {
+    const id = `clip-raw-${Date.now()}-${idx}`;
+    const stem =
+      src.split(/[/\\]/).pop()?.replace(/\.[^/.]+$/, "") ||
+      `Imported Gameplay #${idx + 1}`;
+    return {
+      id,
+      match_id: "IMPORTED_RAW",
+      created_at: new Date().toISOString(),
+      tags: [],
+      enemy_champion: null,
+      kill_streak: null,
+      min_hp_pct: 100,
+      raw_clip_path: src,
+      rendered_short_path: null,
+      rendered_media_url: null,
+      raw_media_url: null,
+      thumbnail_url: null,
+      duration_sec: 14.0,
+      trim_start_sec: 0,
+      trim_end_sec: 14.0,
+      pan_keyframes: [],
+      suggested_title: stem,
+      suggested_hashtags: "#LeagueOfLegends #Jhin #LoLShorts",
+      used_in_short: false,
+      used_in_montage_id: null,
+      is_recovered_from_short: false,
+      preserve_original_audio: true,
+      edit_template: "jnr_signature",
+    };
+  });
+  if (created.length > 0) {
+    mockStore.clips.unshift(...created);
+    syncCounts();
+    emitMockEvent("clip:created", created[0]);
+    emitMockEvent("dashboard:updated", mockStore.dashboard);
+  }
+  return structuredClone(created);
+}
+
+export async function setClipThumbnail(
+  clipId: string,
+  imagePath: string
+): Promise<ClipRecord> {
+  if (isTauriRuntime()) {
+    return invoke<ClipRecord>("set_clip_thumbnail", { clipId, imagePath });
+  }
+  await delay(160);
+  const target = mockStore.clips.find((c) => c.id === clipId);
+  if (!target) {
+    throw new Error(`Clip ${clipId} not found`);
+  }
+  target.thumbnail_url = imagePath || target.thumbnail_url;
+  emitMockEvent("clip:updated", target);
+  return structuredClone(target);
+}
+
+export async function deleteClip(clipId: string): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke("delete_clip", { clipId });
+    return;
+  }
+  await delay(140);
+  mockStore.clips = mockStore.clips.filter((c) => c.id !== clipId);
+  syncCounts();
+  emitMockEvent("clip:deleted", clipId);
+  emitMockEvent("dashboard:updated", mockStore.dashboard);
+}
+
+export async function deleteMontage(montageId: string): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke("delete_montage", { montageId });
+    return;
+  }
+  await delay(140);
+  mockStore.montages = mockStore.montages.filter((m) => m.id !== montageId);
+  syncCounts();
+  emitMockEvent("dashboard:updated", mockStore.dashboard);
+}
+
 export async function importYoutubeShort(
   url: string,
   splitMontageCuts: boolean
@@ -798,7 +912,7 @@ export async function extractAudioFromSource(
   const cleanSource = source.trim();
   const baseName =
     name.trim() ||
-    cleanSource.split("/").pop()?.replace(/\.[^/.]+$/, "") ||
+    cleanSource.split(/[/\\]/).pop()?.replace(/\.[^/.]+$/, "") ||
     "Extracted Audio Track";
   const track: MusicTrack = {
     id: `jnr-track-ext-${Date.now()}`,
@@ -873,6 +987,26 @@ export async function injectObsOverlay(
   };
 }
 
+export async function setObsOverlayVisible(
+  enabled: boolean
+): Promise<ObsStatus> {
+  if (isTauriRuntime()) {
+    return invoke<ObsStatus>("set_obs_overlay_visible", { enabled });
+  }
+  await delay(180);
+  mockStore.dashboard.overlay.obs_connected = true;
+  return {
+    connected: true,
+    obs_version: "31.0.1 (Preview)",
+    websocket_version: "5.5.4",
+    recording: mockStore.dashboard.overlay.obs_recording,
+    current_scene: "League Gameplay — Ranked",
+    message: enabled
+      ? "Overlay Browser Source enabled in OBS scene."
+      : "Overlay Browser Source hidden in OBS scene.",
+  };
+}
+
 export async function triggerTestOverlayAlert(
   kind: string,
   label: string,
@@ -897,16 +1031,26 @@ export async function triggerTestOverlayAlert(
 
 export async function setOverlayPreviewMode(
   inActiveMatch: boolean,
-  showMinimapCover: boolean
+  showMinimapCover: boolean,
+  showHudPill?: boolean,
+  showQueueReel?: boolean
 ): Promise<OverlayState> {
   if (isTauriRuntime()) {
     return invoke<OverlayState>("set_overlay_preview_mode", {
       inActiveMatch,
       showMinimapCover,
+      showHudPill: showHudPill ?? null,
+      showQueueReel: showQueueReel ?? null,
     });
   }
   mockStore.dashboard.overlay.in_active_match = inActiveMatch;
   mockStore.dashboard.overlay.show_minimap_cover = showMinimapCover;
+  if (typeof showHudPill === "boolean") {
+    mockStore.dashboard.overlay.show_hud_pill = showHudPill;
+  }
+  if (typeof showQueueReel === "boolean") {
+    mockStore.dashboard.overlay.show_queue_reel = showQueueReel;
+  }
   emitMockEvent("overlay:updated", mockStore.dashboard.overlay);
   return structuredClone(mockStore.dashboard.overlay);
 }
@@ -1006,7 +1150,7 @@ export async function replayFlightRecording(
     id: `alert-replay-${Date.now()}`,
     kind: "replay",
     label: "FLIGHT REPLAY",
-    sublabel: `Replayed ${jsonlPath.split("/").pop() ?? "session.jsonl"}`,
+    sublabel: `Replayed ${jsonlPath.split(/[/\\]/).pop() ?? "session.jsonl"}`,
   };
   emitMockEvent("dashboard:updated", mockStore.dashboard);
   return {
@@ -1121,13 +1265,46 @@ export async function renderEditorProject(
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "_")
       .replace(/^_+|_+$/g, "") || "studio_short";
+  const outPath = `${mockStore.dashboard.settings.library_dir}/exports/${slug}_9x16.mp4`;
+  const dur = Number(Math.max(0.5, totalDuration).toFixed(2));
+  const title = project.title.trim() || "Untitled Short";
+  const mediaUrl = firstClip?.rendered_media_url ?? firstClip?.raw_media_url ?? "";
+  const exportedClip: ClipRecord = {
+    id: `clip-ed-${Date.now()}`,
+    match_id: "STUDIO_EDITOR",
+    created_at: new Date().toISOString(),
+    tags: [],
+    enemy_champion: firstClip?.enemy_champion ?? null,
+    kill_streak: null,
+    min_hp_pct: 100,
+    raw_clip_path: outPath,
+    rendered_short_path: outPath,
+    rendered_media_url: mediaUrl || null,
+    raw_media_url: mediaUrl || null,
+    thumbnail_url: firstClip?.thumbnail_url ?? null,
+    duration_sec: dur,
+    trim_start_sec: 0,
+    trim_end_sec: dur,
+    pan_keyframes: [],
+    suggested_title: title,
+    suggested_hashtags: "#LeagueOfLegends #Jhin #LoLShorts",
+    used_in_short: false,
+    used_in_montage_id: null,
+    is_recovered_from_short: false,
+    preserve_original_audio: project.game_audio_volume > 0.01,
+    edit_template: "clean_vertical",
+  };
+  mockStore.clips.unshift(exportedClip);
+  syncCounts();
+  emitMockEvent("clip:created", exportedClip);
+
   const result: EditorExportResult = {
-    output_path: `${mockStore.dashboard.settings.library_dir}/shorts/${slug}_9x16.mp4`,
-    media_url: firstClip?.rendered_media_url ?? firstClip?.raw_media_url ?? "",
-    duration_sec: Number(Math.max(0.5, totalDuration).toFixed(2)),
+    output_path: outPath,
+    media_url: mediaUrl,
+    duration_sec: dur,
     width: 1080,
     height: 1920,
-    title: project.title.trim() || "Untitled Short",
+    title,
   };
   emitMockEvent("dashboard:updated", mockStore.dashboard);
   return result;

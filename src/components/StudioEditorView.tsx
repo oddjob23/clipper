@@ -7,6 +7,7 @@ import {
   Download,
   Eye,
   Film,
+  FolderOpen,
   Loader2,
   MessageSquare,
   Music,
@@ -29,6 +30,7 @@ import {
   exportClipCover,
   formatClipHeading,
   getAudioWaveform,
+  openPathInExplorer,
   prepareEditorProxy,
   renderEditorProject,
 } from "../lib/bridge";
@@ -56,6 +58,7 @@ interface StudioEditorViewProps {
   defaultGameVolume: number;
   defaultMusicVolume: number;
   defaultWatermarkEnabled: boolean;
+  onClipsUpdated?: () => Promise<void>;
   onNotify: (message: string) => void;
   onGoToVault: () => void;
 }
@@ -159,6 +162,7 @@ export function StudioEditorView({
   defaultGameVolume,
   defaultMusicVolume,
   defaultWatermarkEnabled,
+  onClipsUpdated,
   onNotify,
   onGoToVault,
 }: StudioEditorViewProps) {
@@ -214,6 +218,8 @@ export function StudioEditorView({
   // Refs for slider undo coalescing, video element, and timeline scrubbing
   const sliderSnapshotRef = useRef<EditorProject | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const backdropVideoRef = useRef<HTMLVideoElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   const timelineTrackRef = useRef<HTMLDivElement | null>(null);
   const isScrubbingRef = useRef(false);
   const lastSeedNonceRef = useRef<number | null>(null);
@@ -470,23 +476,44 @@ export function StudioEditorView({
     return stageClip?.rendered_media_url ?? stageClip?.raw_media_url ?? "";
   }, [lowCpuProxy, proxyCache, stageSegment, stageClip]);
 
-  // Sync <video> playbackRate & play/pause state
+  const selectedMusicTrack = useMemo(
+    () => musicTracks.find((t) => t.id === project.music_track_id) ?? null,
+    [musicTracks, project.music_track_id]
+  );
+
+  // Sync <video> + blur backdrop playbackRate, volume, and play/pause state
   useEffect(() => {
     const video = videoRef.current;
+    const backdrop = backdropVideoRef.current;
     if (!video || !stageSegment || !stageVideoUrl) return;
+    const clampedVol = Math.max(0, Math.min(1, project.game_audio_volume));
     video.playbackRate = stageSegment.speed;
-    if (isPlaying) {
+    video.volume = clampedVol;
+    if (backdrop) {
+      backdrop.playbackRate = stageSegment.speed;
+      backdrop.muted = true;
+    }
+    if (isPlaying && isActive) {
       void video.play().catch(() => {
         // Autoplay or empty stream safe ignore
       });
+      void backdrop?.play().catch(() => {});
     } else {
       video.pause();
+      backdrop?.pause();
     }
-  }, [isPlaying, stageSegment, stageVideoUrl]);
+  }, [
+    isPlaying,
+    isActive,
+    stageSegment,
+    stageVideoUrl,
+    project.game_audio_volume,
+  ]);
 
-  // Sync <video> currentTime when scrubbing or switching segments
+  // Sync <video> + blur backdrop currentTime when scrubbing or switching segments
   useEffect(() => {
     const video = videoRef.current;
+    const backdrop = backdropVideoRef.current;
     if (!video || !stageSegment || !stageSegmentLayout || !stageVideoUrl) return;
     const localOffset = Math.max(
       0,
@@ -500,12 +527,50 @@ export function StudioEditorView({
       if (Number.isFinite(desiredVideoSec)) {
         try {
           video.currentTime = desiredVideoSec;
+          if (backdrop) {
+            backdrop.currentTime = desiredVideoSec;
+          }
         } catch {
           // Ignore before metadata loaded
         }
       }
     }
   }, [playheadSec, stageSegment, stageSegmentLayout, stageVideoUrl, isPlaying]);
+
+  // Sync A1 music <audio> playback + volume + scrub position
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const trackUrl = selectedMusicTrack?.media_url ?? "";
+    const clampedVol = Math.max(0, Math.min(1, project.music_audio_volume));
+    audio.volume = clampedVol;
+    if (!trackUrl || clampedVol <= 0.01) {
+      audio.pause();
+      return;
+    }
+    const desiredAudioSec = Math.max(0, project.music_offset_sec + playheadSec);
+    if (Math.abs(audio.currentTime - desiredAudioSec) > 0.25 || !isPlaying) {
+      if (Number.isFinite(desiredAudioSec)) {
+        try {
+          audio.currentTime = desiredAudioSec;
+        } catch {
+          // Ignore before audio metadata loaded
+        }
+      }
+    }
+    if (isPlaying && isActive) {
+      void audio.play().catch(() => {});
+    } else {
+      audio.pause();
+    }
+  }, [
+    isPlaying,
+    isActive,
+    playheadSec,
+    selectedMusicTrack?.media_url,
+    project.music_audio_volume,
+    project.music_offset_sec,
+  ]);
 
   // Smooth rAF playback loop (works both with <video> and in browser preview)
   useEffect(() => {
@@ -776,8 +841,9 @@ export function StudioEditorView({
     try {
       const result = await renderEditorProject(project);
       setExportResult(result);
+      await onClipsUpdated?.();
       onNotify(
-        `Exported 9:16 Short (${formatSeconds(result.duration_sec)}) to ${result.output_path.split("/").pop() ?? result.output_path}.`
+        `Exported 9:16 Short (${formatSeconds(result.duration_sec)}) to ${result.output_path.split(/[/\\]/).pop() ?? result.output_path}.`
       );
     } catch (err) {
       onNotify(
@@ -792,8 +858,12 @@ export function StudioEditorView({
     const el = timelineTrackRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    const labelOffsetPx = 64;
+    const trackWidth = Math.max(1, rect.width - labelOffsetPx);
+    const ratio = Math.min(
+      1,
+      Math.max(0, (clientX - rect.left - labelOffsetPx) / trackWidth)
+    );
     setPlayheadSec(Number((ratio * totalDuration).toFixed(2)));
   };
 
@@ -868,11 +938,6 @@ export function StudioEditorView({
       (c) => playheadSec >= c.start_sec && playheadSec <= c.end_sec
     );
   }, [project.captions, playheadSec]);
-
-  const selectedMusicTrack = useMemo(
-    () => musicTracks.find((t) => t.id === project.music_track_id) ?? null,
-    [musicTracks, project.music_track_id]
-  );
 
   const handleExportCover = useCallback(async () => {
     if (!stageSegment || !stageSegmentLayout) {
@@ -1201,10 +1266,16 @@ export function StudioEditorView({
                     filter: stageFxMetrics.filter,
                   }}
                 >
+                  <audio
+                    ref={audioRef}
+                    src={selectedMusicTrack?.media_url ?? undefined}
+                    preload="auto"
+                  />
                   {stageVideoUrl ? (
                     <>
                       {project.aspect_mode === "blur_backdrop" && (
                         <video
+                          ref={backdropVideoRef}
                           src={stageVideoUrl}
                           muted
                           playsInline
@@ -2179,7 +2250,7 @@ export function StudioEditorView({
                 setIsPlaying(false);
                 scrubFromClientX(e.clientX);
               }}
-              className="relative flex h-6 cursor-pointer items-center justify-between border-b border-hairline px-1 font-mono text-[10px] text-ink-tertiary tabular-nums"
+              className="relative flex h-6 cursor-pointer items-center justify-between border-b border-hairline pl-16 pr-1 font-mono text-[10px] text-ink-tertiary tabular-nums"
             >
               {[0, 0.25, 0.5, 0.75, 1].map((frac) => (
                 <span key={frac}>{formatSeconds(totalDuration * frac)}</span>
@@ -2190,7 +2261,9 @@ export function StudioEditorView({
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-y-0 z-20 w-0.5 bg-primary"
-              style={{ left: `${playheadPct}%` }}
+              style={{
+                left: `calc(64px + (100% - 64px) * ${playheadPct / 100})`,
+              }}
             >
               <span className="absolute -left-1.5 top-0 h-2.5 w-3.5 rounded-xs bg-primary" />
             </div>
@@ -2353,14 +2426,36 @@ export function StudioEditorView({
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setExportResult(null)}
-              aria-label="Dismiss export preview"
-              className="button-tertiary min-h-8 w-8 p-0"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  void openPathInExplorer(exportResult.output_path).catch(
+                    (err) =>
+                      onNotify(
+                        err instanceof Error
+                          ? err.message
+                          : "Could not open exported folder."
+                      )
+                  )
+                }
+                className="button-secondary min-h-8 shrink-0 whitespace-nowrap px-3 py-1 text-[12px]"
+              >
+                <FolderOpen
+                  className="h-3.5 w-3.5 shrink-0 text-ink-subtle"
+                  aria-hidden="true"
+                />
+                <span>Show in Folder</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setExportResult(null)}
+                aria-label="Dismiss export preview"
+                className="button-tertiary min-h-8 w-8 p-0"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
           </div>
 
           {exportResult.media_url ? (

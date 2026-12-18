@@ -364,12 +364,12 @@ impl StorageDb {
                 continue;
             }
             if let Some(ref champ) = filter.enemy_champion {
-                let target = champ.trim();
+                let target = champ.trim().to_ascii_lowercase();
                 if !target.is_empty() {
                     let matches_champ = clip
                         .enemy_champion
                         .as_deref()
-                        .map(|c| c.eq_ignore_ascii_case(target))
+                        .map(|c| c.to_ascii_lowercase().contains(&target))
                         .unwrap_or(false);
                     if !matches_champ {
                         continue;
@@ -478,6 +478,44 @@ impl StorageDb {
             return Err(StorageError::ClipNotFound(id.to_string()).into());
         }
         Ok(())
+    }
+
+    pub fn update_clip_thumbnail(&self, id: &str, thumbnail_url: &str) -> Result<()> {
+        let conn = self.conn.lock();
+        let affected = conn
+            .execute(
+                "UPDATE clips SET thumbnail_url = ?2 WHERE id = ?1",
+                params![id, thumbnail_url],
+            )
+            .with_context(|| format!("failed to update thumbnail for clip {id}"))?;
+        if affected == 0 {
+            return Err(StorageError::ClipNotFound(id.to_string()).into());
+        }
+        Ok(())
+    }
+
+    pub fn update_clip_preserve_audio(&self, id: &str, preserve_original_audio: bool) -> Result<()> {
+        let conn = self.conn.lock();
+        let affected = conn
+            .execute(
+                "UPDATE clips SET preserve_original_audio = ?2 WHERE id = ?1",
+                params![id, bool_to_int(preserve_original_audio)],
+            )
+            .with_context(|| format!("failed to update preserve_original_audio for clip {id}"))?;
+        if affected == 0 {
+            return Err(StorageError::ClipNotFound(id.to_string()).into());
+        }
+        Ok(())
+    }
+
+    pub fn delete_clip(&self, id: &str) -> Result<Option<ClipRecord>> {
+        let existing = self.get_clip(id)?;
+        if existing.is_some() {
+            let conn = self.conn.lock();
+            conn.execute("DELETE FROM clips WHERE id = ?1", params![id])
+                .with_context(|| format!("failed to delete clip {id}"))?;
+        }
+        Ok(existing)
     }
 
     pub fn mark_clips_used_in_montage(&self, clip_ids: &[String], montage_id: &str) -> Result<()> {
@@ -679,6 +717,21 @@ impl StorageDb {
             });
         }
         Ok(montages)
+    }
+
+    pub fn delete_montage(&self, id: &str) -> Result<Option<MontageRecord>> {
+        let existing = self.list_montages()?.into_iter().find(|m| m.id == id);
+        if existing.is_some() {
+            let mut conn = self.conn.lock();
+            let tx = conn.transaction()?;
+            tx.execute(
+                "UPDATE clips SET used_in_montage_id = NULL WHERE used_in_montage_id = ?1",
+                params![id],
+            )?;
+            tx.execute("DELETE FROM montages WHERE id = ?1", params![id])?;
+            tx.commit()?;
+        }
+        Ok(existing)
     }
 }
 

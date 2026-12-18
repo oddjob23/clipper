@@ -3,6 +3,7 @@ import {
   ChevronDown,
   ChevronUp,
   Disc3,
+  FolderOpen,
   Link2,
   Loader2,
   Music,
@@ -15,6 +16,7 @@ import {
   addMusicTrack,
   deleteMusicTrack,
   extractAudioFromSource,
+  pickMediaFiles,
 } from "../lib/bridge";
 import { formatClockDuration, formatSeconds } from "../lib/format";
 import type { MusicTrack } from "../types/contracts";
@@ -216,19 +218,41 @@ export function AudioLibraryView({
                 >
                   YouTube Short URL or Local Montage (.mp4) Path
                 </label>
-                <div className="relative mt-1.5">
-                  <Link2
-                    className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-tertiary"
-                    aria-hidden="true"
-                  />
-                  <input
-                    id="extract-audio-source"
-                    type="text"
-                    value={extractSource}
-                    onChange={(e) => setExtractSource(e.target.value)}
-                    placeholder="https://www.youtube.com/shorts/... or /path/to/montage.mp4"
-                    className="text-input pl-9 text-[12px]"
-                  />
+                <div className="mt-1.5 flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <Link2
+                      className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-tertiary"
+                      aria-hidden="true"
+                    />
+                    <input
+                      id="extract-audio-source"
+                      type="text"
+                      value={extractSource}
+                      onChange={(e) => setExtractSource(e.target.value)}
+                      placeholder="https://www.youtube.com/shorts/... or /path/to/montage.mp4"
+                      className="text-input pl-9 text-[12px]"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void pickMediaFiles({
+                        title: "Choose Video or Audio Source",
+                        multiple: false,
+                        extensions: ["mp4", "mov", "mkv", "webm", "mp3", "wav"],
+                        filterName: "Media Files",
+                      }).then((files) => {
+                        if (files[0]) setExtractSource(files[0]);
+                      });
+                    }}
+                    className="button-secondary min-h-9 shrink-0 whitespace-nowrap px-3 text-[12px]"
+                  >
+                    <FolderOpen
+                      className="h-3.5 w-3.5 shrink-0 text-ink-subtle"
+                      aria-hidden="true"
+                    />
+                    <span>Browse…</span>
+                  </button>
                 </div>
               </div>
 
@@ -339,14 +363,46 @@ export function AudioLibraryView({
                 >
                   Local Audio File Path (.mp3 / .wav)
                 </label>
-                <input
-                  id="import-audio-path"
-                  type="text"
-                  value={trackPath}
-                  onChange={(e) => setTrackPath(e.target.value)}
-                  placeholder="C:\Music\sniper_theme.mp3"
-                  className="text-input mt-1.5 font-mono text-[12px]"
-                />
+                <div className="mt-1.5 flex items-center gap-2">
+                  <input
+                    id="import-audio-path"
+                    type="text"
+                    value={trackPath}
+                    onChange={(e) => setTrackPath(e.target.value)}
+                    placeholder="C:\Music\sniper_theme.mp3"
+                    className="text-input flex-1 font-mono text-[12px]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void pickMediaFiles({
+                        title: "Choose Audio File",
+                        multiple: false,
+                        extensions: ["mp3", "wav", "m4a", "flac", "ogg"],
+                        filterName: "Audio Files",
+                      }).then((files) => {
+                        if (files[0]) {
+                          setTrackPath(files[0]);
+                          if (!trackName.trim()) {
+                            const stem =
+                              files[0]
+                                .split(/[/\\]/)
+                                .pop()
+                                ?.replace(/\.[^/.]+$/, "") ?? "";
+                            if (stem) setTrackName(stem);
+                          }
+                        }
+                      });
+                    }}
+                    className="button-secondary min-h-9 shrink-0 whitespace-nowrap px-3 text-[12px]"
+                  >
+                    <FolderOpen
+                      className="h-3.5 w-3.5 shrink-0 text-ink-subtle"
+                      aria-hidden="true"
+                    />
+                    <span>Browse…</span>
+                  </button>
+                </div>
               </div>
 
               <div className="flex justify-end">

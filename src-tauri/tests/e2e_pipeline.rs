@@ -116,7 +116,7 @@ async fn full_e2e_jhin_pipeline_montage_and_edited_short_recovery() {
         .prepare_editor_proxy(&cait_clip.id)
         .await
         .expect("prepare_editor_proxy");
-    assert!(proxy.proxy_url.contains("_360p.mp4"));
+    assert!(proxy.proxy_url.contains("_360p_v2.mp4"));
     let tracks_for_wave = coordinator.list_music_tracks().expect("list_music_tracks");
     let wave = coordinator
         .get_audio_waveform(&tracks_for_wave[0].id)
@@ -314,6 +314,83 @@ async fn full_e2e_jhin_pipeline_montage_and_edited_short_recovery() {
         .await
         .expect("GET /media range");
     assert_eq!(media_resp.status(), StatusCode::PARTIAL_CONTENT);
+
+    // 6. Verify v0.1.1 fixes: import_raw_clips, Keep Original Audio + trim duration preservation,
+    //    set_clip_thumbnail, set_obs_overlay_visible, delete_clip, delete_montage.
+    let imported_raw = coordinator
+        .import_raw_clips(vec![cait_clip.raw_clip_path.clone()])
+        .await
+        .expect("import_raw_clips");
+    assert_eq!(imported_raw.len(), 1);
+    let raw_item = &imported_raw[0];
+    assert_eq!(raw_item.match_id, "IMPORTED_RAW");
+    assert!(raw_item.rendered_short_path.is_none());
+    let orig_dur = raw_item.duration_sec;
+
+    let rendered_orig_audio = coordinator
+        .apply_clip_template(
+            &raw_item.id,
+            jnr_types::EditTemplate::CleanVertical,
+            Some("".to_string()),
+            Some(0.2),
+            Some((orig_dur - 0.5).max(1.2)),
+            None,
+        )
+        .await
+        .expect("apply_clip_template Keep Original Audio");
+    assert!(rendered_orig_audio.preserve_original_audio);
+    assert!(rendered_orig_audio.rendered_short_path.is_some());
+    assert!(
+        (rendered_orig_audio.duration_sec - orig_dur).abs() < 0.2,
+        "source duration_sec must stay {orig_dur:.2}s after trim, got {:.2}s",
+        rendered_orig_audio.duration_sec
+    );
+
+    let cover = coordinator
+        .export_clip_cover(&raw_item.id, 0.8, "short_9x16")
+        .await
+        .expect("export_clip_cover");
+    let updated_thumb = coordinator
+        .set_clip_thumbnail(&raw_item.id, &cover.output_path)
+        .await
+        .expect("set_clip_thumbnail");
+    assert!(updated_thumb.thumbnail_url.is_some());
+
+    let _inject = coordinator
+        .inject_obs_overlay(None)
+        .await
+        .expect("inject_obs_overlay");
+    let vis_res = coordinator
+        .set_obs_overlay_visible(false)
+        .await
+        .expect("set_obs_overlay_visible(false)");
+    assert!(vis_res.connected);
+    let _ = coordinator
+        .set_obs_overlay_visible(true)
+        .await
+        .expect("set_obs_overlay_visible(true)");
+
+    coordinator
+        .delete_clip(&raw_item.id)
+        .expect("delete_clip");
+    assert!(
+        coordinator
+            .db
+            .get_clip(&raw_item.id)
+            .expect("check deleted clip")
+            .is_none()
+    );
+
+    coordinator
+        .delete_montage(&montage.id)
+        .expect("delete_montage");
+    assert!(
+        !coordinator
+            .list_montages()
+            .expect("list_montages after delete")
+            .iter()
+            .any(|m| m.id == montage.id)
+    );
 }
 
 #[tokio::test]

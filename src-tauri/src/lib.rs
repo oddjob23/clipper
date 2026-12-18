@@ -63,6 +63,77 @@ async fn import_edited_shorts(
 }
 
 #[tauri::command]
+async fn import_raw_clips(
+    state: State<'_, AppState>,
+    paths: Vec<String>,
+) -> Result<Vec<ClipRecord>, String> {
+    state
+        .coordinator
+        .import_raw_clips(paths)
+        .await
+        .map_err(to_cmd_err)
+}
+
+#[tauri::command]
+async fn set_clip_thumbnail(
+    state: State<'_, AppState>,
+    clip_id: String,
+    image_path: String,
+) -> Result<ClipRecord, String> {
+    state
+        .coordinator
+        .set_clip_thumbnail(&clip_id, &image_path)
+        .await
+        .map_err(to_cmd_err)
+}
+
+#[tauri::command]
+fn delete_clip(state: State<'_, AppState>, clip_id: String) -> Result<(), String> {
+    state
+        .coordinator
+        .delete_clip(&clip_id)
+        .map_err(to_cmd_err)
+}
+
+#[tauri::command]
+fn delete_montage(state: State<'_, AppState>, montage_id: String) -> Result<(), String> {
+    state
+        .coordinator
+        .delete_montage(&montage_id)
+        .map_err(to_cmd_err)
+}
+
+#[tauri::command]
+fn open_in_file_manager(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let trimmed = path.trim();
+    let target = if let Some(rel) = trimmed.split("/media/").nth(1) {
+        let clean_rel = rel.split('?').next().unwrap_or(rel);
+        state.coordinator.library_dir.join(clean_rel)
+    } else if trimmed.is_empty() {
+        state.coordinator.library_dir.clone()
+    } else {
+        PathBuf::from(trimmed)
+    };
+    if !target.exists() {
+        return Err(format!("Path does not exist on disk: {}", target.display()));
+    }
+    if target.is_file() {
+        app.opener()
+            .reveal_item_in_dir(&target)
+            .map_err(|e| format!("Failed opening file location: {e}"))
+    } else {
+        app.opener()
+            .open_path(target.to_string_lossy(), None::<&str>)
+            .map_err(|e| format!("Failed opening folder: {e}"))
+    }
+}
+
+#[tauri::command]
 async fn import_youtube_short(
     state: State<'_, AppState>,
     url: String,
@@ -323,14 +394,31 @@ fn trigger_test_overlay_alert(
 }
 
 #[tauri::command]
+async fn set_obs_overlay_visible(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<ObsStatus, String> {
+    state
+        .coordinator
+        .set_obs_overlay_visible(enabled)
+        .await
+        .map_err(to_cmd_err)
+}
+
+#[tauri::command]
 fn set_overlay_preview_mode(
     state: State<'_, AppState>,
     in_active_match: bool,
     show_minimap_cover: bool,
+    show_hud_pill: Option<bool>,
+    show_queue_reel: Option<bool>,
 ) -> OverlayState {
-    state
-        .coordinator
-        .set_overlay_preview_mode(in_active_match, show_minimap_cover)
+    state.coordinator.set_overlay_preview_mode(
+        in_active_match,
+        show_minimap_cover,
+        show_hud_pill,
+        show_queue_reel,
+    )
 }
 
 #[tauri::command]
@@ -385,6 +473,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .manage(AppState {
             coordinator: Arc::clone(&coordinator),
         })
@@ -400,6 +490,11 @@ pub fn run() {
             apply_clip_template,
             update_clip_metadata,
             import_edited_shorts,
+            import_raw_clips,
+            set_clip_thumbnail,
+            delete_clip,
+            delete_montage,
+            open_in_file_manager,
             import_youtube_short,
             run_demo_recover_edited_montage,
             build_sniper_montage,
@@ -411,6 +506,7 @@ pub fn run() {
             update_settings,
             connect_obs,
             inject_obs_overlay,
+            set_obs_overlay_visible,
             trigger_test_overlay_alert,
             set_overlay_preview_mode,
             set_overlay_theme,

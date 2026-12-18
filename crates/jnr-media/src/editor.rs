@@ -40,7 +40,8 @@ impl StudioEditorEngine {
             }
         }
 
-        let args: Vec<OsString> = vec![
+        let probe = sidecar.probe_media(source_video).await?;
+        let mut args: Vec<OsString> = vec![
             "-y".into(),
             "-i".into(),
             source_video.as_os_str().to_os_string(),
@@ -54,11 +55,30 @@ impl StudioEditorEngine {
             "28".into(),
             "-pix_fmt".into(),
             "yuv420p".into(),
-            "-an".into(),
+        ];
+        if probe.has_audio {
+            args.extend([
+                "-map".into(),
+                "0:v:0".into(),
+                "-map".into(),
+                "0:a:0".into(),
+                "-c:a".into(),
+                "aac".into(),
+                "-b:a".into(),
+                "96k".into(),
+                "-ac".into(),
+                "2".into(),
+                "-ar".into(),
+                "44100".into(),
+            ]);
+        } else {
+            args.push("-an".into());
+        }
+        args.extend([
             "-movflags".into(),
             "+faststart".into(),
             out_proxy.as_os_str().to_os_string(),
-        ];
+        ]);
 
         sidecar
             .run_ffmpeg(args)
@@ -326,12 +346,26 @@ impl StudioEditorEngine {
             let iw = info.width;
             let ih_even = (info.height & !1).max(2);
             let raw_crop_w = match (project.aspect_mode, seg.fx) {
-                (EditorAspectMode::FullBleed, _) => ((info.height as f64) * (9.0 / 16.0)).round() as u32,
+                (EditorAspectMode::FullBleed, EditorSegmentFx::ZoomPunch) => {
+                    ((info.height as f64) * (9.0 / 16.0) * 0.84).round() as u32
+                }
+                (EditorAspectMode::FullBleed, _) => {
+                    ((info.height as f64) * (9.0 / 16.0)).round() as u32
+                }
                 (EditorAspectMode::BlurBackdrop, EditorSegmentFx::ZoomPunch) => {
                     ((info.height as f64) * 0.72).round() as u32
                 }
                 (EditorAspectMode::BlurBackdrop, _) => ((info.height as f64) * 0.84).round() as u32,
             };
+            let crop_h = match (project.aspect_mode, seg.fx) {
+                (EditorAspectMode::FullBleed, EditorSegmentFx::ZoomPunch) => {
+                    (((info.height as f64) * 0.84).round() as u32 & !1)
+                        .min(ih_even)
+                        .max(2)
+                }
+                _ => ih_even,
+            };
+            let crop_y = ih_even.saturating_sub(crop_h) / 2;
             let crop_w = if iw <= raw_crop_w {
                 (iw & !1).max(2)
             } else {
@@ -363,9 +397,15 @@ impl StudioEditorEngine {
             let v_label = format!("v{i}");
             match project.aspect_mode {
                 EditorAspectMode::FullBleed => {
-                    filter_parts.push(format!(
-                        "[{i}:v]crop={crop_w}:{ih_even}:{crop_x:.1}:0,scale=1080:1920{fx_vf}{speed_vf},fps=60,setsar=1,format=yuv420p[{v_label}]"
-                    ));
+                    if matches!(seg.fx, EditorSegmentFx::ShakeImpact) {
+                        filter_parts.push(format!(
+                            "[{i}:v]crop={crop_w}:{crop_h}:{crop_x:.1}:{crop_y},scale=1120:1992,crop=1080:1920:20+10*sin(t*44):36+12*cos(t*38),eq=contrast=1.08:saturation=1.14{speed_vf},fps=60,setsar=1,format=yuv420p[{v_label}]"
+                        ));
+                    } else {
+                        filter_parts.push(format!(
+                            "[{i}:v]crop={crop_w}:{crop_h}:{crop_x:.1}:{crop_y},scale=1080:1920{fx_vf}{speed_vf},fps=60,setsar=1,format=yuv420p[{v_label}]"
+                        ));
+                    }
                 }
                 EditorAspectMode::BlurBackdrop => {
                     filter_parts.push(format!(
@@ -373,11 +413,11 @@ impl StudioEditorEngine {
                     ));
                     if matches!(seg.fx, EditorSegmentFx::ShakeImpact) {
                         filter_parts.push(format!(
-                            "[{i}:v]crop={crop_w}:{ih_even}:{crop_x:.1}:0,scale=1120:-2,crop=1080:ih-16:20+10*sin(t*44):8+6*cos(t*38),eq=contrast=1.08:saturation=1.14,setsar=1[fg{i}]"
+                            "[{i}:v]crop={crop_w}:{crop_h}:{crop_x:.1}:{crop_y},scale=1120:-2,crop=1080:ih-16:20+10*sin(t*44):8+6*cos(t*38),eq=contrast=1.08:saturation=1.14,setsar=1[fg{i}]"
                         ));
                     } else {
                         filter_parts.push(format!(
-                            "[{i}:v]crop={crop_w}:{ih_even}:{crop_x:.1}:0,scale=1080:-2{fx_vf},setsar=1[fg{i}]"
+                            "[{i}:v]crop={crop_w}:{crop_h}:{crop_x:.1}:{crop_y},scale=1080:-2{fx_vf},setsar=1[fg{i}]"
                         ));
                     }
                     filter_parts.push(format!(

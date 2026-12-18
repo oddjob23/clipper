@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
   Check,
   Copy,
   Film,
+  FolderOpen,
   Layers,
   Loader2,
   Music,
@@ -15,8 +16,10 @@ import {
 } from "lucide-react";
 import {
   buildSniperMontage,
+  deleteMontage,
   formatClipHeading,
   formatEditTemplateLabel,
+  openPathInExplorer,
 } from "../lib/bridge";
 import { copyToClipboard, formatSeconds, formatTagLabel } from "../lib/format";
 import type {
@@ -82,8 +85,10 @@ export function SniperChamberView({
   const [selectedTrackId, setSelectedTrackId] = useState<string>(
     musicTracks[0]?.id ?? ""
   );
+  const hasSeededTrackRef = useRef(musicTracks.length > 0);
   const [isBuilding, setIsBuilding] = useState(false);
   const [copiedMontageId, setCopiedMontageId] = useState<string | null>(null);
+  const [deletingMontageId, setDeletingMontageId] = useState<string | null>(null);
 
   useEffect(() => {
     setPartNumber(nextPartNumber);
@@ -93,10 +98,36 @@ export function SniperChamberView({
   }, [nextPartNumber, hasEditedTitle]);
 
   useEffect(() => {
-    if (!selectedTrackId && musicTracks.length > 0) {
+    if (!hasSeededTrackRef.current && musicTracks.length > 0) {
+      hasSeededTrackRef.current = true;
       setSelectedTrackId(musicTracks[0].id);
+    } else if (
+      selectedTrackId &&
+      !musicTracks.some((t) => t.id === selectedTrackId)
+    ) {
+      setSelectedTrackId("");
     }
   }, [musicTracks, selectedTrackId]);
+
+  const handleSelectTrack = (value: string) => {
+    hasSeededTrackRef.current = true;
+    setSelectedTrackId(value);
+  };
+
+  const handleDeleteMontage = async (montage: MontageRecord) => {
+    setDeletingMontageId(montage.id);
+    try {
+      await deleteMontage(montage.id);
+      await onMontageBuilt();
+      onNotify(`Deleted montage Part ${montage.part_number}.`);
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : "Failed to delete montage."
+      );
+    } finally {
+      setDeletingMontageId(null);
+    }
+  };
 
   const totalEstimatedSec = chamberClips.reduce(
     (sum, clip) => sum + Math.max(0.5, clip.trim_end_sec - clip.trim_start_sec),
@@ -248,7 +279,7 @@ export function SniperChamberView({
               <select
                 id="montage-music-select"
                 value={selectedTrackId}
-                onChange={(e) => setSelectedTrackId(e.target.value)}
+                onChange={(e) => handleSelectTrack(e.target.value)}
                 className="text-input truncate pl-9"
               >
                 <option value="">No Music (Game Audio Only)</option>
@@ -574,26 +605,69 @@ export function SniperChamberView({
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => handleCopyMontageMeta(montage)}
-                  className="button-secondary w-full min-h-9 py-1.5 text-[12px]"
-                >
-                  {copiedMontageId === montage.id ? (
-                    <>
-                      <Check
-                        className="h-3.5 w-3.5 text-success"
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleCopyMontageMeta(montage)}
+                    className="button-secondary min-h-9 flex-1 shrink-0 whitespace-nowrap px-3 py-1.5 text-[12px]"
+                  >
+                    {copiedMontageId === montage.id ? (
+                      <>
+                        <Check
+                          className="h-3.5 w-3.5 shrink-0 text-success"
+                          aria-hidden="true"
+                        />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>Copy Meta</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void openPathInExplorer(montage.output_path).catch((err) =>
+                        onNotify(
+                          err instanceof Error
+                            ? err.message
+                            : "Could not open montage folder."
+                        )
+                      )
+                    }
+                    className="button-secondary min-h-9 shrink-0 whitespace-nowrap px-3 py-1.5 text-[12px]"
+                  >
+                    <FolderOpen
+                      className="h-3.5 w-3.5 shrink-0 text-ink-subtle"
+                      aria-hidden="true"
+                    />
+                    <span>Show in Folder</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={deletingMontageId === montage.id}
+                    onClick={() => void handleDeleteMontage(montage)}
+                    aria-label={`Delete montage Part ${montage.part_number}`}
+                    className="button-tertiary min-h-9 shrink-0 whitespace-nowrap px-2.5 py-1.5 text-[12px]"
+                  >
+                    {deletingMontageId === montage.id ? (
+                      <Loader2
+                        className="h-3.5 w-3.5 shrink-0 animate-spin"
                         aria-hidden="true"
                       />
-                      <span>Copied Title &amp; Hashtags</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Copy Title &amp; Hashtags</span>
-                    </>
-                  )}
-                </button>
+                    ) : (
+                      <Trash2
+                        className="h-3.5 w-3.5 shrink-0 text-ink-subtle"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span>Delete</span>
+                  </button>
+                </div>
               </article>
             ))}
           </div>

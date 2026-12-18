@@ -218,7 +218,9 @@ export interface OverlayState {
   current_deaths: number;
   current_assists: number;
   curtain_call_snipes_today: number;
+  show_hud_pill?: boolean;
   show_minimap_cover: boolean;
+  show_queue_reel?: boolean;
   queue_reel_urls: string[];
   last_alert: OverlayAlert | null;
 }

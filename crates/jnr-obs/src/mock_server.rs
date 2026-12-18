@@ -564,6 +564,8 @@ fn dispatch_request(
                     "GetInputList",
                     "CreateInput",
                     "SetInputSettings",
+                    "GetSceneItemId",
+                    "SetSceneItemEnabled",
                     "CallVendorRequest"
                 ],
                 "supportedImageFormats": ["png", "jpg"],
@@ -808,6 +810,27 @@ fn dispatch_request(
 
             ok_response(request_id, request_type, None)
         }
+        "GetSceneItemId" => {
+            let source_name = request_data
+                .get("sourceName")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let idx = guard
+                .inputs
+                .iter()
+                .position(|i| i.name == source_name)
+                .map(|i| (i as i64) + 1);
+            if let Some(scene_item_id) = idx {
+                ok_response(
+                    request_id,
+                    request_type,
+                    Some(json!({ "sceneItemId": scene_item_id })),
+                )
+            } else {
+                err_response(request_id, request_type, 600, "Scene item not found")
+            }
+        }
+        "SetSceneItemEnabled" => ok_response(request_id, request_type, None),
         "CallVendorRequest" => {
             let vendor_name = request_data
                 .get("vendorName")

@@ -8,6 +8,8 @@ import {
   Download,
   Eye,
   Film,
+  FolderOpen,
+  ImagePlus,
   Link2,
   Loader2,
   MessageSquare,
@@ -21,15 +23,22 @@ import {
   Share2,
   Sparkles,
   ThumbsUp,
+  Trash2,
+  X,
 } from "lucide-react";
 import {
   EDIT_TEMPLATE_OPTIONS,
   applyClipTemplate,
+  deleteClip,
   exportClipCover,
   formatClipHeading,
   importEditedShorts,
+  importRawClips,
   importYoutubeShort,
+  openPathInExplorer,
+  pickMediaFiles,
   runDemoRecoverEditedMontage,
+  setClipThumbnail,
   triggerInstantReplay,
   updateClipMetadata,
 } from "../lib/bridge";
@@ -37,6 +46,7 @@ import { copyToClipboard, formatSeconds, formatTagLabel } from "../lib/format";
 import type {
   ClipFilter,
   ClipRecord,
+  CoverExportResult,
   EditTemplate,
   MusicTrack,
   PlayTag,
@@ -111,6 +121,10 @@ export function ClipVaultView({
   const [previewCurrentSec, setPreviewCurrentSec] = useState(0);
   const [isRenderingShort, setIsRenderingShort] = useState(false);
   const [isExportingCover, setIsExportingCover] = useState(false);
+  const [lastCoverExport, setLastCoverExport] =
+    useState<CoverExportResult | null>(null);
+  const [isUpdatingThumb, setIsUpdatingThumb] = useState(false);
+  const [isDeletingClip, setIsDeletingClip] = useState(false);
   const [isSendingReplay, setIsSendingReplay] = useState(false);
 
   const [metaEnemyChampion, setMetaEnemyChampion] = useState("");
@@ -120,7 +134,8 @@ export function ClipVaultView({
   const [copiedClipId, setCopiedClipId] = useState<string | null>(null);
 
   // Inline Import & Recovery panel state
-  const [importMode, setImportMode] = useState<"url" | "paths">("url");
+  const [importMode, setImportMode] = useState<"raw" | "url" | "paths">("raw");
+  const [rawPathsText, setRawPathsText] = useState("");
   const [ytUrl, setYtUrl] = useState("");
   const [pathsText, setPathsText] = useState("");
   const [splitMontageCuts, setSplitMontageCuts] = useState(true);
@@ -131,6 +146,7 @@ export function ClipVaultView({
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
 
   const urlInputRef = useRef<HTMLInputElement>(null);
+  const hasSeededTrackRef = useRef(musicTracks.length > 0);
 
   useEffect(() => {
     if (importPanelOpen && importMode === "url") {
@@ -149,23 +165,39 @@ export function ClipVaultView({
       setTrimEnd(selectedClip.trim_end_sec);
       setMusicOffsetSec(0);
       setPreviewCurrentSec(0);
+      setLastCoverExport(null);
       setSelectedTemplate(selectedClip.edit_template ?? "jnr_signature");
+      setSelectedMusicTrackId(
+        selectedClip.preserve_original_audio ? "" : musicTracks[0]?.id ?? ""
+      );
       setMetaEnemyChampion(selectedClip.enemy_champion ?? "");
       setMetaTags(selectedClip.tags);
       setMetaTitle(selectedClip.suggested_title);
     }
-  }, [selectedClip]);
+    // Only reset editor state when switching to a different clip ID
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedClip?.id]);
 
   useEffect(() => {
-    if (
+    if (selectedClip) {
+      setTrimStart(selectedClip.trim_start_sec);
+      setTrimEnd(selectedClip.trim_end_sec);
+    }
+  }, [selectedClip?.duration_sec, selectedClip?.trim_start_sec, selectedClip?.trim_end_sec]);
+
+  useEffect(() => {
+    if (!hasSeededTrackRef.current && musicTracks.length > 0) {
+      hasSeededTrackRef.current = true;
+      if (selectedClip && !selectedClip.preserve_original_audio) {
+        setSelectedMusicTrackId(musicTracks[0].id);
+      }
+    } else if (
       selectedMusicTrackId &&
       !musicTracks.some((t) => t.id === selectedMusicTrackId)
     ) {
-      setSelectedMusicTrackId(musicTracks[0]?.id ?? "");
-    } else if (!selectedMusicTrackId && musicTracks.length > 0) {
-      setSelectedMusicTrackId(musicTracks[0].id);
+      setSelectedMusicTrackId("");
     }
-  }, [musicTracks, selectedMusicTrackId]);
+  }, [musicTracks, selectedMusicTrackId, selectedClip]);
 
   const activeMediaUrl = useMemo(() => {
     if (!selectedClip) return null;
@@ -242,14 +274,15 @@ export function ClipVaultView({
         previewCurrentSec > 0.1
           ? previewMode === "raw"
             ? previewCurrentSec
-            : trimStart + previewCurrentSec
+            : Math.min(selectedClip.duration_sec, trimStart + previewCurrentSec)
           : Number((trimStart + trimLen * 0.65).toFixed(2));
       const aspect = previewMode === "raw" ? "stream_16x9" : "short_9x16";
       const res = await exportClipCover(selectedClip.id, captureSec, aspect);
+      setLastCoverExport(res);
       onNotify(
         `Saved ${res.width}×${res.height} cover PNG at ${formatSeconds(
           res.time_sec
-        )} → ${res.output_path}`
+        )} → ${res.output_path.split(/[/\\]/).pop() ?? res.output_path}`
       );
     } catch (err) {
       onNotify(
@@ -257,6 +290,64 @@ export function ClipVaultView({
       );
     } finally {
       setIsExportingCover(false);
+    }
+  };
+
+  const handleUseCoverAsThumbnail = async () => {
+    if (!selectedClip || !lastCoverExport) return;
+    setIsUpdatingThumb(true);
+    try {
+      await setClipThumbnail(selectedClip.id, lastCoverExport.output_path);
+      await onClipsUpdated();
+      onNotify("Updated clip card thumbnail from exported cover.");
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : "Failed updating thumbnail."
+      );
+    } finally {
+      setIsUpdatingThumb(false);
+    }
+  };
+
+  const handlePickThumbnail = async () => {
+    if (!selectedClip) return;
+    try {
+      const picked = await pickMediaFiles({
+        title: "Choose Clip Thumbnail",
+        multiple: false,
+        extensions: ["png", "jpg", "jpeg", "webp"],
+        filterName: "Image Files",
+      });
+      if (!picked[0]) {
+        onNotify("Choose a PNG/JPG image inside the desktop app or use Save Cover.");
+        return;
+      }
+      setIsUpdatingThumb(true);
+      await setClipThumbnail(selectedClip.id, picked[0]);
+      await onClipsUpdated();
+      onNotify("Updated clip thumbnail.");
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : "Failed setting custom thumbnail."
+      );
+    } finally {
+      setIsUpdatingThumb(false);
+    }
+  };
+
+  const handleDeleteSelectedClip = async () => {
+    if (!selectedClip) return;
+    setIsDeletingClip(true);
+    try {
+      await deleteClip(selectedClip.id);
+      setLastCoverExport(null);
+      setSelectedClipId(null);
+      await onClipsUpdated();
+      onNotify("Deleted clip from library.");
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Failed deleting clip.");
+    } finally {
+      setIsDeletingClip(false);
     }
   };
 
@@ -359,6 +450,65 @@ export function ClipVaultView({
     }
   };
 
+  const handleImportRawClips = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const paths = rawPathsText
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (paths.length === 0) {
+      setRecoveryError("Select or paste at least one raw gameplay MP4 file path.");
+      return;
+    }
+    setIsRecovering(true);
+    setRecoveryError(null);
+    try {
+      const imported = await importRawClips(paths);
+      await onClipsUpdated();
+      if (imported[0]) {
+        setSelectedClipId(imported[0].id);
+      }
+      setRawPathsText("");
+      onNotify(
+        `Imported ${imported.length} raw gameplay clip${imported.length === 1 ? "" : "s"}.`
+      );
+    } catch (err) {
+      setRecoveryError(
+        err instanceof Error ? err.message : "Raw gameplay import failed."
+      );
+    } finally {
+      setIsRecovering(false);
+    }
+  };
+
+  const handleBrowseRawFiles = async () => {
+    const files = await pickMediaFiles({
+      title: "Select Raw Gameplay Video(s)",
+      multiple: true,
+      extensions: ["mp4", "mov", "mkv", "webm"],
+      filterName: "Video Files",
+    });
+    if (files.length > 0) {
+      setRawPathsText((prev) =>
+        [prev.trim(), ...files].filter(Boolean).join("\n")
+      );
+    }
+  };
+
+  const handleBrowseEditedShortFiles = async () => {
+    const files = await pickMediaFiles({
+      title: "Select Edited Short MP4(s)",
+      multiple: true,
+      extensions: ["mp4", "mov", "mkv", "webm"],
+      filterName: "Video Files",
+    });
+    if (files.length > 0) {
+      setPathsText((prev) =>
+        [prev.trim(), ...files].filter(Boolean).join("\n")
+      );
+    }
+  };
+
   const handleImportShorts = async (e: React.FormEvent) => {
     e.preventDefault();
     const paths = pathsText
@@ -449,6 +599,22 @@ export function ClipVaultView({
                 <button
                   type="button"
                   role="tab"
+                  aria-selected={importMode === "raw"}
+                  onClick={() => {
+                    setImportMode("raw");
+                    setRecoveryError(null);
+                  }}
+                  className={`min-h-8 shrink-0 whitespace-nowrap rounded-sm px-3 py-1 text-[12px] font-medium transition-colors ${
+                    importMode === "raw"
+                      ? "bg-surface-2 text-ink"
+                      : "text-ink-subtle hover:text-ink-muted"
+                  }`}
+                >
+                  Raw Gameplay MP4
+                </button>
+                <button
+                  type="button"
+                  role="tab"
                   aria-selected={importMode === "url"}
                   onClick={() => {
                     setImportMode("url");
@@ -476,7 +642,7 @@ export function ClipVaultView({
                       : "text-ink-subtle hover:text-ink-muted"
                   }`}
                 >
-                  Local MP4 Paths
+                  Edited Shorts
                 </button>
               </div>
 
@@ -492,7 +658,62 @@ export function ClipVaultView({
             </div>
           </div>
 
-          {importMode === "url" ? (
+          {importMode === "raw" ? (
+            <form onSubmit={handleImportRawClips} className="space-y-3">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="raw-paths-input"
+                    className="block text-[12px] font-medium text-ink-muted"
+                  >
+                    Raw 16:9 Gameplay MP4 / MOV Path(s) — preserves original audio &amp; framing
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => void handleBrowseRawFiles()}
+                    className="button-secondary min-h-7 shrink-0 whitespace-nowrap px-2.5 py-1 text-[11px]"
+                  >
+                    <FolderOpen
+                      className="h-3 w-3 shrink-0 text-ink-subtle"
+                      aria-hidden="true"
+                    />
+                    <span>Browse…</span>
+                  </button>
+                </div>
+                <textarea
+                  id="raw-paths-input"
+                  rows={2}
+                  value={rawPathsText}
+                  onChange={(e) => setRawPathsText(e.target.value)}
+                  placeholder="C:\Videos\jhin_match_highlight.mp4"
+                  className="text-input mt-1.5 min-h-[68px] font-mono text-[12px]"
+                />
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={isRecovering}
+                  className="button-primary shrink-0 whitespace-nowrap"
+                >
+                  {isRecovering ? (
+                    <>
+                      <Loader2
+                        className="h-3.5 w-3.5 shrink-0 animate-spin"
+                        aria-hidden="true"
+                      />
+                      <span>Importing…</span>
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>Import Gameplay</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          ) : importMode === "url" ? (
             <form onSubmit={handleImportUrl} className="space-y-3">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
                 <div className="flex-1">
@@ -554,12 +775,25 @@ export function ClipVaultView({
           ) : (
             <form onSubmit={handleImportShorts} className="space-y-3">
               <div>
-                <label
-                  htmlFor="recover-paths-input"
-                  className="block text-[12px] font-medium text-ink-muted"
-                >
-                  Local Edited MP4 Path(s) — one per line
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="recover-paths-input"
+                    className="block text-[12px] font-medium text-ink-muted"
+                  >
+                    Local Edited MP4 Path(s) — one per line
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => void handleBrowseEditedShortFiles()}
+                    className="button-secondary min-h-7 shrink-0 whitespace-nowrap px-2.5 py-1 text-[11px]"
+                  >
+                    <FolderOpen
+                      className="h-3 w-3 shrink-0 text-ink-subtle"
+                      aria-hidden="true"
+                    />
+                    <span>Browse…</span>
+                  </button>
+                </div>
                 <textarea
                   id="recover-paths-input"
                   rows={2}
@@ -1001,28 +1235,111 @@ export function ClipVaultView({
             </div>
 
             {selectedClip && (
-              <div className="mt-2 flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleExportCover}
-                  disabled={isExportingCover}
-                  className="button-secondary min-h-7 shrink-0 whitespace-nowrap px-2.5 py-1 text-[11px]"
-                >
-                  {isExportingCover ? (
-                    <Loader2
-                      className="h-3 w-3 shrink-0 animate-spin"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <Camera
-                      className="h-3 w-3 shrink-0 text-ink-subtle"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <span>
-                    Save {previewMode === "raw" ? "16:9" : "9:16"} Cover
-                  </span>
-                </button>
+              <div className="mt-2.5 w-full space-y-2">
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleExportCover}
+                    disabled={isExportingCover}
+                    className="button-secondary min-h-7 shrink-0 whitespace-nowrap px-2.5 py-1 text-[11px]"
+                  >
+                    {isExportingCover ? (
+                      <Loader2
+                        className="h-3 w-3 shrink-0 animate-spin"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Camera
+                        className="h-3 w-3 shrink-0 text-ink-subtle"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span>
+                      Save {previewMode === "raw" ? "16:9" : "9:16"} Cover
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void handlePickThumbnail()}
+                    disabled={isUpdatingThumb}
+                    className="button-secondary min-h-7 shrink-0 whitespace-nowrap px-2.5 py-1 text-[11px]"
+                  >
+                    {isUpdatingThumb ? (
+                      <Loader2
+                        className="h-3 w-3 shrink-0 animate-spin"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <ImagePlus
+                        className="h-3 w-3 shrink-0 text-ink-subtle"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span>Set Thumbnail…</span>
+                  </button>
+                </div>
+
+                {lastCoverExport && (
+                  <div className="linear-card-elevated flex items-center gap-2.5 p-2">
+                    {lastCoverExport.media_url ? (
+                      <img
+                        src={lastCoverExport.media_url}
+                        alt="Exported cover preview"
+                        className="img-hairline h-14 w-9 shrink-0 rounded-xs object-cover"
+                      />
+                    ) : (
+                      <div className="img-hairline flex h-14 w-9 shrink-0 items-center justify-center rounded-xs bg-canvas font-mono text-[9px] text-ink-subtle">
+                        PNG
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="truncate font-mono text-[10px] text-ink-muted">
+                        {lastCoverExport.width}×{lastCoverExport.height} ·{" "}
+                        {lastCoverExport.output_path.split(/[/\\]/).pop()}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void openPathInExplorer(
+                              lastCoverExport.output_path
+                            ).catch((err) =>
+                              onNotify(
+                                err instanceof Error
+                                  ? err.message
+                                  : "Could not open cover file."
+                              )
+                            )
+                          }
+                          className="button-secondary min-h-6 shrink-0 whitespace-nowrap px-2 py-0.5 text-[10px]"
+                        >
+                          <FolderOpen
+                            className="h-3 w-3 shrink-0 text-ink-subtle"
+                            aria-hidden="true"
+                          />
+                          <span>Show in Folder</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isUpdatingThumb}
+                          onClick={() => void handleUseCoverAsThumbnail()}
+                          className="button-primary min-h-6 shrink-0 whitespace-nowrap px-2 py-0.5 text-[10px]"
+                        >
+                          <span>Use as Thumbnail</span>
+                        </button>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setLastCoverExport(null)}
+                      aria-label="Dismiss cover preview"
+                      className="button-tertiary min-h-6 w-6 shrink-0 p-0"
+                    >
+                      <X className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -1228,7 +1545,10 @@ export function ClipVaultView({
                   <select
                     id="clip-audio-select"
                     value={selectedMusicTrackId}
-                    onChange={(e) => setSelectedMusicTrackId(e.target.value)}
+                    onChange={(e) => {
+                      hasSeededTrackRef.current = true;
+                      setSelectedMusicTrackId(e.target.value);
+                    }}
                     className="text-input min-h-9 truncate py-1.5 pl-9 text-[12px]"
                   >
                     <option value="">Keep Original Audio</option>
@@ -1280,21 +1600,65 @@ export function ClipVaultView({
             <>
               <div className="space-y-4">
                 {/* Clean single-line header */}
-                <div className="flex items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-[14px] font-semibold tracking-[-0.01em] text-ink">
                     Clip Details
                   </h2>
-                  <button
-                    type="button"
-                    onClick={() => onOpenInEditor(selectedClip)}
-                    className="button-secondary min-h-8 shrink-0 whitespace-nowrap px-3 py-1 text-[12px]"
-                  >
-                    <Scissors
-                      className="h-3.5 w-3.5 shrink-0 text-ink-subtle"
-                      aria-hidden="true"
-                    />
-                    <span>Open in Editor</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void openPathInExplorer(
+                          selectedClip.rendered_short_path ??
+                            selectedClip.raw_clip_path
+                        ).catch((err) =>
+                          onNotify(
+                            err instanceof Error
+                              ? err.message
+                              : "Could not open clip folder."
+                          )
+                        )
+                      }
+                      className="button-secondary min-h-8 shrink-0 whitespace-nowrap px-2.5 py-1 text-[12px]"
+                    >
+                      <FolderOpen
+                        className="h-3.5 w-3.5 shrink-0 text-ink-subtle"
+                        aria-hidden="true"
+                      />
+                      <span>Show in Folder</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenInEditor(selectedClip)}
+                      className="button-secondary min-h-8 shrink-0 whitespace-nowrap px-2.5 py-1 text-[12px]"
+                    >
+                      <Scissors
+                        className="h-3.5 w-3.5 shrink-0 text-ink-subtle"
+                        aria-hidden="true"
+                      />
+                      <span>Editor</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isDeletingClip}
+                      onClick={() => void handleDeleteSelectedClip()}
+                      aria-label="Delete selected clip"
+                      className="button-tertiary min-h-8 shrink-0 whitespace-nowrap px-2.5 py-1 text-[12px]"
+                    >
+                      {isDeletingClip ? (
+                        <Loader2
+                          className="h-3.5 w-3.5 shrink-0 animate-spin"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Trash2
+                          className="h-3.5 w-3.5 shrink-0 text-ink-subtle"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span>Delete</span>
+                    </button>
+                  </div>
                 </div>
 
                 {/* Single unified Publish Details form */}
