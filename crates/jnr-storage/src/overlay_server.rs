@@ -27,6 +27,41 @@ const OVERLAY_HUD_EMBLEM_PNG: &[u8] = include_bytes!("../assets/overlay-hud-embl
 const OVERLAY_ALERT_CREST_PNG: &[u8] = include_bytes!("../assets/overlay-alert-crest.png");
 const OVERLAY_MINIMAP_SHIELD_PNG: &[u8] = include_bytes!("../assets/overlay-minimap-shield.png");
 
+const THEME_ASSETS: &[(&str, &[u8])] = &[
+    (
+        "/overlay-assets/themes/high_noon-emblem.png",
+        include_bytes!("../assets/themes/high_noon_emblem.png"),
+    ),
+    (
+        "/overlay-assets/themes/high_noon-shield.png",
+        include_bytes!("../assets/themes/high_noon_shield.png"),
+    ),
+    (
+        "/overlay-assets/themes/dark_cosmic-emblem.png",
+        include_bytes!("../assets/themes/dark_cosmic_emblem.png"),
+    ),
+    (
+        "/overlay-assets/themes/dark_cosmic-shield.png",
+        include_bytes!("../assets/themes/dark_cosmic_shield.png"),
+    ),
+    (
+        "/overlay-assets/themes/blood_moon-emblem.png",
+        include_bytes!("../assets/themes/blood_moon_emblem.png"),
+    ),
+    (
+        "/overlay-assets/themes/blood_moon-shield.png",
+        include_bytes!("../assets/themes/blood_moon_shield.png"),
+    ),
+    (
+        "/overlay-assets/themes/project-emblem.png",
+        include_bytes!("../assets/themes/project_emblem.png"),
+    ),
+    (
+        "/overlay-assets/themes/project-shield.png",
+        include_bytes!("../assets/themes/project_shield.png"),
+    ),
+];
+
 /// Helper to create a uniquely identified [`OverlayAlert`].
 pub fn new_overlay_alert(
     kind: impl Into<String>,
@@ -93,7 +128,7 @@ impl OverlayServer {
             tx,
         });
 
-        let app = Router::new()
+        let mut app = Router::new()
             .route("/overlay", get(overlay_page_handler))
             .route("/api/state", get(api_state_handler))
             .route("/ws", get(ws_handler))
@@ -102,7 +137,13 @@ impl OverlayServer {
             .route(
                 "/overlay-assets/minimap-shield.png",
                 get(minimap_shield_handler),
-            )
+            );
+
+        for &(route, bytes) in THEME_ASSETS {
+            app = app.route(route, get(move || async move { png_asset_response(bytes) }));
+        }
+
+        let app = app
             .nest_service("/media", ServeDir::new(&media_root))
             .layer(CorsLayer::permissive())
             .with_state(Arc::clone(&shared));

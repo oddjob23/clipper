@@ -532,6 +532,307 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
       color: var(--cyan);
       font-weight: 800;
     }
+
+    /* 5. League Skin-Mapped Theme Overrides */
+    html[data-theme="high_noon"] .hud-pill {
+      background: linear-gradient(135deg, rgba(26, 15, 10, 0.92), rgba(14, 8, 6, 0.88));
+      box-shadow: 0 0 24px rgba(245, 158, 11, 0.22);
+    }
+    html[data-theme="high_noon"] .hud-pill::before {
+      background: linear-gradient(120deg, rgba(251, 146, 60, 0.75), rgba(217, 119, 6, 0.58) 45%, rgba(239, 68, 68, 0.48) 80%, rgba(251, 191, 36, 0.68));
+    }
+    html[data-theme="high_noon"] .hud-pill::after {
+      background: linear-gradient(105deg, transparent, rgba(251, 191, 36, 0.2) 50%, transparent);
+    }
+    html[data-theme="high_noon"] .hud-emblem-wrap {
+      background: radial-gradient(circle, rgba(245, 158, 11, 0.26), rgba(18, 10, 6, 0.45));
+    }
+    html[data-theme="high_noon"] .hud-champ {
+      background: linear-gradient(90deg, rgba(180, 83, 9, 0.36), rgba(245, 158, 11, 0.24));
+      border-color: rgba(251, 191, 36, 0.56);
+      color: #fef3c7;
+      text-shadow: 0 0 10px rgba(245, 158, 11, 0.55);
+    }
+    html[data-theme="high_noon"] .hud-metric-val.cyan {
+      color: #fcd34d;
+    }
+    html[data-theme="high_noon"] .alert-card {
+      background: linear-gradient(135deg, rgba(28, 14, 9, 0.94), rgba(45, 16, 10, 0.9) 55%, rgba(15, 8, 6, 0.95));
+      box-shadow: 0 0 32px rgba(245, 158, 11, 0.26);
+    }
+    html[data-theme="high_noon"] .alert-card::before {
+      background: linear-gradient(90deg, rgba(251, 191, 36, 0.9), rgba(249, 115, 22, 0.9) 45%, rgba(220, 38, 38, 0.9) 75%, rgba(251, 191, 36, 0.9));
+    }
+    html[data-theme="high_noon"] .alert-card::after {
+      background: linear-gradient(112deg, transparent 22%, rgba(255, 244, 214, 0.24) 48%, rgba(251, 146, 60, 0.2) 54%, transparent 74%);
+    }
+    html[data-theme="high_noon"] .alert-title {
+      background: linear-gradient(90deg, #fffbeb 15%, #fde68a 60%, #fb923c 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      filter: drop-shadow(0 2px 12px rgba(245, 158, 11, 0.6));
+    }
+    html[data-theme="high_noon"] .alert-crest-img {
+      filter: drop-shadow(0 0 14px rgba(245, 158, 11, 0.72));
+    }
+    html[data-theme="high_noon"] .alert-sublabel::before {
+      background: linear-gradient(90deg, #fbbf24, #ea580c);
+    }
+    html[data-theme="high_noon"] .minimap-cover {
+      border-color: rgba(245, 158, 11, 0.48);
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.82), 0 0 28px rgba(234, 88, 12, 0.28), inset 0 1px 0 rgba(253, 230, 138, 0.16);
+    }
+    html[data-theme="high_noon"] .minimap-radar-sweep {
+      background: conic-gradient(from 0deg, rgba(251, 191, 36, 0.26) 0deg, rgba(234, 88, 12, 0.1) 42deg, transparent 75deg, transparent 360deg);
+    }
+    html[data-theme="high_noon"] .minimap-badge {
+      border-color: rgba(245, 158, 11, 0.5);
+    }
+    html[data-theme="high_noon"] .minimap-handle {
+      color: #fef3c7;
+    }
+    html[data-theme="high_noon"] .minimap-tagline,
+    html[data-theme="high_noon"] .reel-counter {
+      color: #fbbf24;
+    }
+    html[data-theme="high_noon"] .queue-reel {
+      border-color: rgba(245, 158, 11, 0.42);
+      box-shadow: 0 22px 46px rgba(0, 0, 0, 0.82), 0 0 26px rgba(234, 88, 12, 0.26), inset 0 1px 0 rgba(253, 230, 138, 0.12);
+    }
+    html[data-theme="high_noon"] .reel-header {
+      background: linear-gradient(90deg, rgba(180, 83, 9, 0.34), rgba(18, 10, 7, 0.96));
+      border-bottom-color: rgba(245, 158, 11, 0.28);
+      color: #fef3c7;
+    }
+    html[data-theme="high_noon"] .reel-dot {
+      background: #fbbf24;
+      box-shadow: 0 0 10px #f59e0b;
+    }
+
+    html[data-theme="dark_cosmic"] .hud-pill {
+      background: linear-gradient(135deg, rgba(16, 10, 34, 0.92), rgba(7, 6, 18, 0.88));
+      box-shadow: 0 0 26px rgba(168, 85, 247, 0.24);
+    }
+    html[data-theme="dark_cosmic"] .hud-pill::before {
+      background: linear-gradient(120deg, rgba(168, 85, 247, 0.74), rgba(56, 189, 248, 0.56) 45%, rgba(232, 121, 249, 0.56) 80%, rgba(168, 85, 247, 0.74));
+    }
+    html[data-theme="dark_cosmic"] .hud-pill::after {
+      background: linear-gradient(105deg, transparent, rgba(192, 132, 252, 0.2) 50%, transparent);
+    }
+    html[data-theme="dark_cosmic"] .hud-emblem-wrap {
+      background: radial-gradient(circle, rgba(168, 85, 247, 0.28), rgba(10, 7, 22, 0.45));
+    }
+    html[data-theme="dark_cosmic"] .hud-champ {
+      background: linear-gradient(90deg, rgba(126, 34, 206, 0.38), rgba(34, 211, 238, 0.22));
+      border-color: rgba(192, 132, 252, 0.56);
+      color: #f3e8ff;
+      text-shadow: 0 0 10px rgba(168, 85, 247, 0.6);
+    }
+    html[data-theme="dark_cosmic"] .hud-metric-val.cyan {
+      color: #67e8f9;
+    }
+    html[data-theme="dark_cosmic"] .alert-card {
+      background: linear-gradient(135deg, rgba(19, 11, 40, 0.94), rgba(38, 12, 54, 0.9) 55%, rgba(8, 8, 22, 0.95));
+      box-shadow: 0 0 34px rgba(168, 85, 247, 0.28);
+    }
+    html[data-theme="dark_cosmic"] .alert-card::before {
+      background: linear-gradient(90deg, rgba(56, 189, 248, 0.88), rgba(168, 85, 247, 0.92) 45%, rgba(232, 121, 249, 0.9) 75%, rgba(56, 189, 248, 0.88));
+    }
+    html[data-theme="dark_cosmic"] .alert-card::after {
+      background: linear-gradient(112deg, transparent 22%, rgba(233, 213, 255, 0.24) 48%, rgba(56, 189, 248, 0.2) 54%, transparent 74%);
+    }
+    html[data-theme="dark_cosmic"] .alert-title {
+      background: linear-gradient(90deg, #faf5ff 15%, #d8b4fe 58%, #67e8f9 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      filter: drop-shadow(0 2px 12px rgba(168, 85, 247, 0.65));
+    }
+    html[data-theme="dark_cosmic"] .alert-crest-img {
+      filter: drop-shadow(0 0 14px rgba(168, 85, 247, 0.72));
+    }
+    html[data-theme="dark_cosmic"] .alert-sublabel::before {
+      background: linear-gradient(90deg, #c084fc, #22d3ee);
+    }
+    html[data-theme="dark_cosmic"] .minimap-cover {
+      border-color: rgba(168, 85, 247, 0.48);
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.82), 0 0 30px rgba(147, 51, 234, 0.3), inset 0 1px 0 rgba(216, 180, 254, 0.16);
+    }
+    html[data-theme="dark_cosmic"] .minimap-radar-sweep {
+      background: conic-gradient(from 0deg, rgba(192, 132, 252, 0.28) 0deg, rgba(34, 211, 238, 0.12) 42deg, transparent 75deg, transparent 360deg);
+    }
+    html[data-theme="dark_cosmic"] .minimap-badge {
+      border-color: rgba(168, 85, 247, 0.52);
+    }
+    html[data-theme="dark_cosmic"] .minimap-handle {
+      color: #f3e8ff;
+    }
+    html[data-theme="dark_cosmic"] .minimap-tagline,
+    html[data-theme="dark_cosmic"] .reel-counter {
+      color: #c084fc;
+    }
+    html[data-theme="dark_cosmic"] .queue-reel {
+      border-color: rgba(168, 85, 247, 0.44);
+      box-shadow: 0 22px 46px rgba(0, 0, 0, 0.82), 0 0 28px rgba(147, 51, 234, 0.28), inset 0 1px 0 rgba(216, 180, 254, 0.12);
+    }
+    html[data-theme="dark_cosmic"] .reel-header {
+      background: linear-gradient(90deg, rgba(126, 34, 206, 0.34), rgba(10, 8, 24, 0.96));
+      border-bottom-color: rgba(168, 85, 247, 0.3);
+      color: #f3e8ff;
+    }
+    html[data-theme="dark_cosmic"] .reel-dot {
+      background: #c084fc;
+      box-shadow: 0 0 10px #a855f7;
+    }
+
+    html[data-theme="blood_moon"] .hud-pill {
+      background: linear-gradient(135deg, rgba(24, 8, 12, 0.92), rgba(11, 5, 8, 0.88));
+      box-shadow: 0 0 26px rgba(225, 29, 72, 0.25);
+    }
+    html[data-theme="blood_moon"] .hud-pill::before {
+      background: linear-gradient(120deg, rgba(244, 63, 94, 0.74), rgba(220, 38, 38, 0.6) 45%, rgba(234, 179, 8, 0.54) 80%, rgba(244, 63, 94, 0.74));
+    }
+    html[data-theme="blood_moon"] .hud-pill::after {
+      background: linear-gradient(105deg, transparent, rgba(251, 113, 133, 0.2) 50%, transparent);
+    }
+    html[data-theme="blood_moon"] .hud-emblem-wrap {
+      background: radial-gradient(circle, rgba(225, 29, 72, 0.28), rgba(14, 5, 8, 0.45));
+    }
+    html[data-theme="blood_moon"] .hud-champ {
+      background: linear-gradient(90deg, rgba(190, 18, 60, 0.38), rgba(234, 179, 8, 0.18));
+      border-color: rgba(251, 113, 133, 0.56);
+      color: #ffe4e6;
+      text-shadow: 0 0 10px rgba(244, 63, 94, 0.6);
+    }
+    html[data-theme="blood_moon"] .hud-metric-val.cyan {
+      color: #fda4af;
+    }
+    html[data-theme="blood_moon"] .alert-card {
+      background: linear-gradient(135deg, rgba(28, 7, 12, 0.94), rgba(48, 9, 16, 0.9) 55%, rgba(12, 4, 7, 0.95));
+      box-shadow: 0 0 34px rgba(225, 29, 72, 0.3);
+    }
+    html[data-theme="blood_moon"] .alert-card::before {
+      background: linear-gradient(90deg, rgba(251, 113, 133, 0.9), rgba(225, 29, 72, 0.95) 45%, rgba(250, 204, 21, 0.8) 75%, rgba(251, 113, 133, 0.9));
+    }
+    html[data-theme="blood_moon"] .alert-card::after {
+      background: linear-gradient(112deg, transparent 22%, rgba(255, 228, 230, 0.22) 48%, rgba(244, 63, 94, 0.22) 54%, transparent 74%);
+    }
+    html[data-theme="blood_moon"] .alert-title {
+      background: linear-gradient(90deg, #fff1f2 15%, #fda4af 58%, #fde047 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      filter: drop-shadow(0 2px 12px rgba(225, 29, 72, 0.65));
+    }
+    html[data-theme="blood_moon"] .alert-crest-img {
+      filter: drop-shadow(0 0 14px rgba(244, 63, 94, 0.72));
+    }
+    html[data-theme="blood_moon"] .alert-sublabel::before {
+      background: linear-gradient(90deg, #f43f5e, #eab308);
+    }
+    html[data-theme="blood_moon"] .minimap-cover {
+      border-color: rgba(244, 63, 94, 0.48);
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.82), 0 0 30px rgba(225, 29, 72, 0.3), inset 0 1px 0 rgba(254, 205, 211, 0.14);
+    }
+    html[data-theme="blood_moon"] .minimap-radar-sweep {
+      background: conic-gradient(from 0deg, rgba(244, 63, 94, 0.28) 0deg, rgba(234, 179, 8, 0.1) 42deg, transparent 75deg, transparent 360deg);
+    }
+    html[data-theme="blood_moon"] .minimap-badge {
+      border-color: rgba(244, 63, 94, 0.52);
+    }
+    html[data-theme="blood_moon"] .minimap-handle {
+      color: #ffe4e6;
+    }
+    html[data-theme="blood_moon"] .minimap-tagline,
+    html[data-theme="blood_moon"] .reel-counter {
+      color: #fda4af;
+    }
+    html[data-theme="blood_moon"] .queue-reel {
+      border-color: rgba(244, 63, 94, 0.44);
+      box-shadow: 0 22px 46px rgba(0, 0, 0, 0.82), 0 0 28px rgba(225, 29, 72, 0.28), inset 0 1px 0 rgba(254, 205, 211, 0.12);
+    }
+    html[data-theme="blood_moon"] .reel-header {
+      background: linear-gradient(90deg, rgba(190, 18, 60, 0.36), rgba(14, 5, 8, 0.96));
+      border-bottom-color: rgba(244, 63, 94, 0.3);
+      color: #ffe4e6;
+    }
+    html[data-theme="blood_moon"] .reel-dot {
+      background: #fb7185;
+      box-shadow: 0 0 10px #f43f5e;
+    }
+
+    html[data-theme="project"] .hud-pill {
+      background: linear-gradient(135deg, rgba(14, 17, 24, 0.92), rgba(7, 9, 14, 0.88));
+      box-shadow: 0 0 24px rgba(249, 115, 22, 0.24);
+    }
+    html[data-theme="project"] .hud-pill::before {
+      background: linear-gradient(120deg, rgba(249, 115, 22, 0.78), rgba(6, 182, 212, 0.62) 50%, rgba(249, 115, 22, 0.78));
+    }
+    html[data-theme="project"] .hud-pill::after {
+      background: linear-gradient(105deg, transparent, rgba(251, 146, 60, 0.22) 50%, transparent);
+    }
+    html[data-theme="project"] .hud-emblem-wrap {
+      background: radial-gradient(circle, rgba(249, 115, 22, 0.26), rgba(10, 12, 18, 0.45));
+    }
+    html[data-theme="project"] .hud-champ {
+      background: linear-gradient(90deg, rgba(234, 88, 12, 0.36), rgba(6, 182, 212, 0.22));
+      border-color: rgba(251, 146, 60, 0.6);
+      color: #ffedd5;
+      text-shadow: 0 0 10px rgba(249, 115, 22, 0.58);
+    }
+    html[data-theme="project"] .hud-metric-val.cyan {
+      color: #22d3ee;
+    }
+    html[data-theme="project"] .alert-card {
+      background: linear-gradient(135deg, rgba(16, 18, 26, 0.94), rgba(32, 17, 12, 0.9) 55%, rgba(8, 11, 16, 0.95));
+      box-shadow: 0 0 32px rgba(249, 115, 22, 0.26);
+    }
+    html[data-theme="project"] .alert-card::before {
+      background: linear-gradient(90deg, rgba(249, 115, 22, 0.92), rgba(34, 211, 238, 0.85) 50%, rgba(249, 115, 22, 0.92));
+    }
+    html[data-theme="project"] .alert-card::after {
+      background: linear-gradient(112deg, transparent 22%, rgba(255, 237, 213, 0.24) 48%, rgba(34, 211, 238, 0.22) 54%, transparent 74%);
+    }
+    html[data-theme="project"] .alert-title {
+      background: linear-gradient(90deg, #ffffff 15%, #fdba74 55%, #22d3ee 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      filter: drop-shadow(0 2px 12px rgba(249, 115, 22, 0.62));
+    }
+    html[data-theme="project"] .alert-crest-img {
+      filter: drop-shadow(0 0 14px rgba(249, 115, 22, 0.72));
+    }
+    html[data-theme="project"] .alert-sublabel::before {
+      background: linear-gradient(90deg, #f97316, #22d3ee);
+    }
+    html[data-theme="project"] .minimap-cover {
+      border-color: rgba(249, 115, 22, 0.5);
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.82), 0 0 28px rgba(249, 115, 22, 0.26), inset 0 1px 0 rgba(253, 186, 116, 0.14);
+    }
+    html[data-theme="project"] .minimap-radar-sweep {
+      background: conic-gradient(from 0deg, rgba(249, 115, 22, 0.26) 0deg, rgba(34, 211, 238, 0.14) 42deg, transparent 75deg, transparent 360deg);
+    }
+    html[data-theme="project"] .minimap-badge {
+      border-color: rgba(249, 115, 22, 0.52);
+    }
+    html[data-theme="project"] .minimap-handle {
+      color: #ffedd5;
+    }
+    html[data-theme="project"] .minimap-tagline,
+    html[data-theme="project"] .reel-counter {
+      color: #fb923c;
+    }
+    html[data-theme="project"] .queue-reel {
+      border-color: rgba(249, 115, 22, 0.44);
+      box-shadow: 0 22px 46px rgba(0, 0, 0, 0.82), 0 0 26px rgba(249, 115, 22, 0.24), inset 0 1px 0 rgba(253, 186, 116, 0.12);
+    }
+    html[data-theme="project"] .reel-header {
+      background: linear-gradient(90deg, rgba(234, 88, 12, 0.34), rgba(10, 13, 20, 0.96));
+      border-bottom-color: rgba(249, 115, 22, 0.3);
+      color: #ffedd5;
+    }
+    html[data-theme="project"] .reel-dot {
+      background: #fb923c;
+      box-shadow: 0 0 10px #f97316;
+    }
   </style>
 </head>
 <body>
@@ -540,7 +841,7 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
     <div class="hud-shell">
       <div class="hud-pill" id="hud-pill">
         <div class="hud-emblem-wrap">
-          <img class="hud-emblem-img" src="/overlay-assets/hud-emblem.png" alt="HUD Emblem" />
+          <img id="hud-emblem-img" class="hud-emblem-img" src="/overlay-assets/hud-emblem.png" alt="HUD Emblem" />
         </div>
         <div class="hud-text" id="hud-text">
           <span class="hud-champ">LIVE</span>
@@ -567,7 +868,7 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
 
     <!-- 3. Bottom-Right Tactical Holographic Minimap Shield -->
     <div class="minimap-cover" id="minimap-cover">
-      <img class="minimap-bg" src="/overlay-assets/minimap-shield.png" alt="Minimap Tactical Shield" />
+      <img id="minimap-bg" class="minimap-bg" src="/overlay-assets/minimap-shield.png" alt="Minimap Tactical Shield" />
       <div class="minimap-radar-sweep"></div>
       <div class="minimap-badge">
         <div class="minimap-handle">@jnrgames1</div>
@@ -594,12 +895,21 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
   <script>
     (function () {
       const hudTextEl = document.getElementById("hud-text");
+      const hudEmblemImg = document.getElementById("hud-emblem-img");
+      const minimapBgImg = document.getElementById("minimap-bg");
       const alertWrapper = document.getElementById("alert-wrapper");
       const alertTitle = document.getElementById("alert-title");
       const alertSublabel = document.getElementById("alert-sublabel");
       const minimapCover = document.getElementById("minimap-cover");
       const queueReel = document.getElementById("queue-reel");
       const reelVideo = document.getElementById("reel-video");
+
+      const KNOWN_THEMES = {
+        high_noon: true,
+        dark_cosmic: true,
+        blood_moon: true,
+        project: true,
+      };
 
       let lastAlertId = null;
       let alertTimer = null;
@@ -665,6 +975,26 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
 
       function applyState(state) {
         if (!state) return;
+        const rawTheme = typeof state.overlay_theme === "string" ? state.overlay_theme.trim() : "";
+        const theme = KNOWN_THEMES[rawTheme] ? rawTheme : "default";
+        if (document.documentElement.dataset.theme !== theme) {
+          document.documentElement.dataset.theme = theme;
+        }
+        const emblemSrc =
+          theme === "default"
+            ? "/overlay-assets/hud-emblem.png"
+            : "/overlay-assets/themes/" + theme + "-emblem.png";
+        const shieldSrc =
+          theme === "default"
+            ? "/overlay-assets/minimap-shield.png"
+            : "/overlay-assets/themes/" + theme + "-shield.png";
+        if (hudEmblemImg && hudEmblemImg.getAttribute("src") !== emblemSrc) {
+          hudEmblemImg.setAttribute("src", emblemSrc);
+        }
+        if (minimapBgImg && minimapBgImg.getAttribute("src") !== shieldSrc) {
+          minimapBgImg.setAttribute("src", shieldSrc);
+        }
+
         const rawChamp = typeof state.active_champion === "string" ? state.active_champion.trim() : "";
         const champ = escapeHtml((rawChamp || "LIVE").toUpperCase());
         const wins = Number(state.session_wins || 0);
