@@ -28,6 +28,122 @@ pub enum OverlaySkinTheme {
     DarkCosmic,
     BloodMoon,
     Project,
+    ShanHai,
+    Empyrean,
+    SoulFighter,
+    Mythmaker,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OverlayTransition {
+    pub id: String,
+    pub kind: String,
+    pub headline: String,
+    pub subline: String,
+    pub theme: OverlaySkinTheme,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EditorSegmentFx {
+    #[default]
+    None,
+    FlashCut,
+    ZoomPunch,
+    ShakeImpact,
+    Vignette,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EditorCaptionPosition {
+    Top,
+    Center,
+    #[default]
+    Bottom,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EditorAspectMode {
+    #[default]
+    BlurBackdrop,
+    FullBleed,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EditorSegment {
+    pub id: String,
+    pub clip_id: String,
+    pub source_path: String,
+    pub in_sec: f64,
+    pub out_sec: f64,
+    pub speed: f64,
+    #[serde(default)]
+    pub fx: EditorSegmentFx,
+    #[serde(default = "default_center_norm")]
+    pub pan_x_norm: f64,
+}
+
+fn default_center_norm() -> f64 {
+    0.5
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EditorCaption {
+    pub id: String,
+    pub text: String,
+    pub start_sec: f64,
+    pub end_sec: f64,
+    #[serde(default)]
+    pub position: EditorCaptionPosition,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EditorProject {
+    pub title: String,
+    pub segments: Vec<EditorSegment>,
+    #[serde(default)]
+    pub captions: Vec<EditorCaption>,
+    pub music_track_id: Option<String>,
+    #[serde(default)]
+    pub music_offset_sec: f64,
+    pub game_audio_volume: f32,
+    pub music_audio_volume: f32,
+    #[serde(default = "default_true")]
+    pub fade_out_music: bool,
+    #[serde(default)]
+    pub aspect_mode: EditorAspectMode,
+    #[serde(default = "default_true")]
+    pub watermark_enabled: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EditorExportResult {
+    pub output_path: String,
+    pub media_url: String,
+    pub duration_sec: f64,
+    pub width: u32,
+    pub height: u32,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AudioWaveformPeaks {
+    pub track_id: String,
+    pub duration_sec: f64,
+    pub peaks: Vec<f32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProxyMediaResult {
+    pub clip_id: String,
+    pub proxy_url: String,
+    pub duration_sec: f64,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -187,6 +303,12 @@ pub struct OverlayState {
     pub active_skin_name: Option<String>,
     #[serde(default)]
     pub overlay_theme: OverlaySkinTheme,
+    #[serde(default)]
+    pub last_played_skin_theme: OverlaySkinTheme,
+    #[serde(default)]
+    pub last_played_skin_name: Option<String>,
+    #[serde(default)]
+    pub transition_stinger: Option<OverlayTransition>,
     pub session_wins: u32,
     pub session_losses: u32,
     pub current_kills: u32,
@@ -209,6 +331,9 @@ impl Default for OverlayState {
             active_skin_id: None,
             active_skin_name: None,
             overlay_theme: OverlaySkinTheme::Default,
+            last_played_skin_theme: OverlaySkinTheme::Default,
+            last_played_skin_name: None,
+            transition_stinger: None,
             session_wins: 0,
             session_losses: 0,
             current_kills: 0,
@@ -237,6 +362,16 @@ pub struct AppSettings {
     pub watermark_enabled: bool,
     pub flight_recorder_enabled: bool,
     pub next_sniper_part_number: u32,
+    #[serde(default)]
+    pub auto_switch_scenes: bool,
+    #[serde(default)]
+    pub game_scene_name: Option<String>,
+    #[serde(default)]
+    pub lobby_scene_name: Option<String>,
+    #[serde(default)]
+    pub last_played_skin_theme: OverlaySkinTheme,
+    #[serde(default)]
+    pub last_played_skin_name: Option<String>,
 }
 
 impl Default for AppSettings {
@@ -255,6 +390,11 @@ impl Default for AppSettings {
             watermark_enabled: true,
             flight_recorder_enabled: true,
             next_sniper_part_number: 20,
+            auto_switch_scenes: false,
+            game_scene_name: None,
+            lobby_scene_name: None,
+            last_played_skin_theme: OverlaySkinTheme::Default,
+            last_played_skin_name: None,
         }
     }
 }

@@ -34,7 +34,7 @@ export function TopCommandBar({
 
         <div className="flex min-w-0 items-baseline gap-2.5">
           <h1 className="truncate text-[15px] font-semibold tracking-[-0.02em] text-ink">
-            {activeTabDef.label}
+            {activeTabDef.id === "editor" ? "Studio Editor" : activeTabDef.label}
           </h1>
           <span className="hidden truncate text-[12px] text-ink-subtle sm:inline tabular-nums">
             {itemCountLabel}

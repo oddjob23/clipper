@@ -5,8 +5,9 @@ use std::sync::Arc;
 
 use coordinator::StudioCoordinator;
 use jnr_types::{
-    AppSettings, ClipFilter, ClipRecord, DashboardState, DemoSimResult, EditTemplate,
-    MontageRecord, MontageRequest, MusicTrack, ObsStatus, OverlaySkinTheme, OverlayState, PlayTag,
+    AppSettings, AudioWaveformPeaks, ClipFilter, ClipRecord, DashboardState, DemoSimResult,
+    EditTemplate, EditorExportResult, EditorProject, MontageRecord, MontageRequest, MusicTrack,
+    ObsStatus, OverlaySkinTheme, OverlayState, PlayTag, ProxyMediaResult,
     RecoveredShortImportResult,
 };
 use tauri::State;
@@ -182,6 +183,59 @@ fn set_overlay_theme(state: State<'_, AppState>, theme: OverlaySkinTheme) -> Ove
 }
 
 #[tauri::command]
+async fn list_obs_scenes(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    state.coordinator.list_obs_scenes().await.map_err(to_cmd_err)
+}
+
+#[tauri::command]
+async fn trigger_scene_cut(
+    state: State<'_, AppState>,
+    target_mode: String,
+) -> Result<OverlayState, String> {
+    state
+        .coordinator
+        .trigger_scene_cut(&target_mode)
+        .await
+        .map_err(to_cmd_err)
+}
+
+#[tauri::command]
+async fn prepare_editor_proxy(
+    state: State<'_, AppState>,
+    clip_id: String,
+) -> Result<ProxyMediaResult, String> {
+    state
+        .coordinator
+        .prepare_editor_proxy(&clip_id)
+        .await
+        .map_err(to_cmd_err)
+}
+
+#[tauri::command]
+async fn get_audio_waveform(
+    state: State<'_, AppState>,
+    track_id: String,
+) -> Result<AudioWaveformPeaks, String> {
+    state
+        .coordinator
+        .get_audio_waveform(&track_id)
+        .await
+        .map_err(to_cmd_err)
+}
+
+#[tauri::command]
+async fn render_editor_project(
+    state: State<'_, AppState>,
+    project: EditorProject,
+) -> Result<EditorExportResult, String> {
+    state
+        .coordinator
+        .render_editor_project(project)
+        .await
+        .map_err(to_cmd_err)
+}
+
+#[tauri::command]
 fn trigger_test_overlay_alert(
     state: State<'_, AppState>,
     kind: String,
@@ -281,6 +335,11 @@ pub fn run() {
             trigger_test_overlay_alert,
             set_overlay_preview_mode,
             set_overlay_theme,
+            list_obs_scenes,
+            trigger_scene_cut,
+            prepare_editor_proxy,
+            get_audio_waveform,
+            render_editor_project,
             run_demo_match_simulation,
             replay_flight_recording,
         ])

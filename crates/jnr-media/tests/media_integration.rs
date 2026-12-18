@@ -1,10 +1,13 @@
 use std::path::Path;
 
 use jnr_media::{
-    EditedShortExtractor, FfmpegSidecar, MediaRenderer, RenderShortOptions,
+    EditedShortExtractor, FfmpegSidecar, MediaRenderer, RenderShortOptions, StudioEditorEngine,
     SyntheticFixtureGenerator, VisionAnalyzer,
 };
-use jnr_types::{EditTemplate, PanKeyframe, PlayTag};
+use jnr_types::{
+    EditTemplate, EditorAspectMode, EditorCaption, EditorCaptionPosition, EditorProject,
+    EditorSegment, EditorSegmentFx, PlayTag,
+};
 use tempfile::tempdir;
 
 async fn ffprobe_codecs(sidecar: &FfmpegSidecar, path: &Path) -> (String, String, u32) {
@@ -346,4 +349,74 @@ async fn end_to_end_media_vision_render_montage_and_recovery() {
     .await
     .expect("render CleanVertical template");
     assert!((clean_dur - 3.0).abs() < 0.5);
+
+    // 10. Verify StudioEditorEngine low-CPU proxy, audio waveform peaks, and EDL multi-segment export.
+    let proxy_mp4 = root.join("editor_proxy_360p.mp4");
+    let proxy_info = StudioEditorEngine::generate_edit_proxy(&sidecar, &duel_slice, &proxy_mp4)
+        .await
+        .expect("generate 360p edit proxy");
+    assert_eq!(proxy_info.width, 360);
+    assert!(proxy_info.duration_sec > 7.0);
+
+    let wave = StudioEditorEngine::extract_audio_peaks(&sidecar, "demo", &theme_wav, 64)
+        .await
+        .expect("extract audio waveform peaks");
+    assert_eq!(wave.peaks.len(), 64);
+    assert!(wave.peaks.iter().all(|&p| (0.0..=1.0).contains(&p)));
+
+    let editor_out = root.join("studio_editor_export.mp4");
+    let edl_tmp = root.join("editor_tmp");
+    let edl = EditorProject {
+        title: "Jhin Duel & Curtain Montage".to_string(),
+        segments: vec![
+            EditorSegment {
+                id: "seg-1".to_string(),
+                clip_id: "c1".to_string(),
+                source_path: duel_slice.to_string_lossy().to_string(),
+                in_sec: 0.5,
+                out_sec: 3.0,
+                speed: 1.0,
+                fx: EditorSegmentFx::FlashCut,
+                pan_x_norm: 0.52,
+            },
+            EditorSegment {
+                id: "seg-2".to_string(),
+                clip_id: "c2".to_string(),
+                source_path: ult_slice.to_string_lossy().to_string(),
+                in_sec: 0.5,
+                out_sec: 3.0,
+                speed: 1.25,
+                fx: EditorSegmentFx::ZoomPunch,
+                pan_x_norm: 0.50,
+            },
+        ],
+        captions: vec![EditorCaption {
+            id: "cap-1".to_string(),
+            text: "IN CARNAGE I BLOOM".to_string(),
+            start_sec: 0.3,
+            end_sec: 2.2,
+            position: EditorCaptionPosition::Bottom,
+        }],
+        music_track_id: Some("demo".to_string()),
+        music_offset_sec: 1.0,
+        game_audio_volume: 0.6,
+        music_audio_volume: 0.4,
+        fade_out_music: true,
+        aspect_mode: EditorAspectMode::BlurBackdrop,
+        watermark_enabled: true,
+    };
+    let edl_dur = StudioEditorEngine::render_editor_project(
+        &sidecar,
+        &edl,
+        Some(&theme_wav),
+        &editor_out,
+        &edl_tmp,
+    )
+    .await
+    .expect("export StudioEditorEngine project");
+    assert!(edl_dur > 3.8, "expected exported EDL > 3.8s, got {edl_dur}");
+    let edl_info = sidecar.probe_media(&editor_out).await.expect("probe EDL export");
+    assert_eq!(edl_info.width, 1080);
+    assert_eq!(edl_info.height, 1920);
+    assert!(edl_info.has_audio);
 }

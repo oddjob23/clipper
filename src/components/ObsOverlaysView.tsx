@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  ArrowRightLeft,
   Eye,
   EyeOff,
   Flame,
@@ -10,15 +11,21 @@ import {
   Plug,
   Radio,
   RefreshCw,
+  Save,
   Shield,
+  Sparkles,
   Tv,
 } from "lucide-react";
 import {
+  OVERLAY_SKIN_THEMES,
   connectObs,
   injectObsOverlay,
+  isTauriRuntime,
+  listObsScenes,
   replayFlightRecording,
   setOverlayPreviewMode,
   setOverlayTheme,
+  triggerSceneCut,
   triggerTestOverlayAlert,
   updateSettings,
 } from "../lib/bridge";
@@ -27,15 +34,8 @@ import type {
   DashboardState,
   ObsStatus,
   OverlaySkinTheme,
+  OverlayTransition,
 } from "../types/contracts";
-
-const OVERLAY_THEME_OPTIONS: { value: OverlaySkinTheme; label: string }[] = [
-  { value: "default", label: "Obsidian Prism" },
-  { value: "high_noon", label: "High Noon" },
-  { value: "dark_cosmic", label: "Dark Cosmic" },
-  { value: "blood_moon", label: "Blood Moon" },
-  { value: "project", label: "PROJECT" },
-];
 
 interface ObsOverlaysViewProps {
   dashboard: DashboardState;
@@ -60,6 +60,23 @@ export function ObsOverlaysView({
     settings.source_record_filter_name ?? "Source Record"
   );
   const [targetScene, setTargetScene] = useState("");
+  const [autoSwitchScenes, setAutoSwitchScenes] = useState(
+    settings.auto_switch_scenes
+  );
+  const [gameSceneName, setGameSceneName] = useState(
+    settings.game_scene_name ?? "League Gameplay"
+  );
+  const [lobbySceneName, setLobbySceneName] = useState(
+    settings.lobby_scene_name ?? "Client / Lobby"
+  );
+  const [obsScenes, setObsScenes] = useState<string[]>([]);
+  const [isLoadingScenes, setIsLoadingScenes] = useState(false);
+  const [isSavingScenes, setIsSavingScenes] = useState(false);
+  const [isCuttingScene, setIsCuttingScene] = useState(false);
+  const [activeStinger, setActiveStinger] =
+    useState<OverlayTransition | null>(null);
+  const stingerTimerRef = useRef<number | null>(null);
+
   const [flightPath, setFlightPath] = useState(
     dashboard.last_flight_log_path ?? ""
   );
@@ -96,7 +113,26 @@ export function ObsOverlaysView({
     setSourceRecordFilterName(
       settings.source_record_filter_name ?? "Source Record"
     );
+    setAutoSwitchScenes(settings.auto_switch_scenes);
+    setGameSceneName(settings.game_scene_name ?? "League Gameplay");
+    setLobbySceneName(settings.lobby_scene_name ?? "Client / Lobby");
   }, [settings]);
+
+  useEffect(() => {
+    void listObsScenes()
+      .then((scenes) => setObsScenes(scenes))
+      .catch(() => {
+        // Non-fatal initial scene list fallback
+      });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (stingerTimerRef.current) {
+        window.clearTimeout(stingerTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (dashboard.last_flight_log_path && !flightPath) {
@@ -104,7 +140,9 @@ export function ObsOverlaysView({
     }
   }, [dashboard.last_flight_log_path, flightPath]);
 
-  const persistObsSettings = async (): Promise<AppSettings> => {
+  const persistObsSettings = async (
+    overrides?: Partial<AppSettings>
+  ): Promise<AppSettings> => {
     const next: AppSettings = {
       ...settings,
       obs_host: obsHost.trim() || "127.0.0.1",
@@ -112,9 +150,101 @@ export function ObsOverlaysView({
       obs_password: obsPassword.trim() ? obsPassword : null,
       use_source_record: useSourceRecord,
       source_record_filter_name: sourceRecordFilterName.trim() || null,
+      auto_switch_scenes: autoSwitchScenes,
+      game_scene_name: gameSceneName.trim() || null,
+      lobby_scene_name: lobbySceneName.trim() || null,
+      ...overrides,
     };
     await updateSettings(next);
     return next;
+  };
+
+  const handleRefreshScenes = async () => {
+    setIsLoadingScenes(true);
+    try {
+      const scenes = await listObsScenes();
+      setObsScenes(scenes);
+      onNotify(`Loaded ${scenes.length} OBS scene${scenes.length === 1 ? "" : "s"}.`);
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : "Failed to list OBS scenes."
+      );
+    } finally {
+      setIsLoadingScenes(false);
+    }
+  };
+
+  const handleToggleAutoSwitchScenes = async (checked: boolean) => {
+    setAutoSwitchScenes(checked);
+    try {
+      await persistObsSettings({ auto_switch_scenes: checked });
+      await onRefreshDashboard();
+      onNotify(
+        checked
+          ? "Auto-switch OBS scenes (Game <-> Client) enabled."
+          : "Auto-switch OBS scenes disabled."
+      );
+    } catch (err) {
+      setAutoSwitchScenes(!checked);
+      onNotify(
+        err instanceof Error ? err.message : "Failed to update scene switch setting."
+      );
+    }
+  };
+
+  const handleSaveSceneMapping = async () => {
+    setIsSavingScenes(true);
+    try {
+      await persistObsSettings();
+      await onRefreshDashboard();
+      onNotify("Saved OBS scene mapping & last-skin stinger preferences.");
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : "Failed to save scene mapping."
+      );
+    } finally {
+      setIsSavingScenes(false);
+    }
+  };
+
+  const handleTriggerSceneCut = async (targetMode: "to_game" | "to_lobby") => {
+    setIsCuttingScene(true);
+    try {
+      const nextOverlay = await triggerSceneCut(targetMode);
+      await onRefreshDashboard();
+      const stinger: OverlayTransition = nextOverlay.transition_stinger ?? {
+        id: `stinger-${Date.now()}`,
+        kind: targetMode,
+        headline:
+          targetMode === "to_game" ? "The stage is set." : "Curtain call.",
+        subline:
+          targetMode === "to_game"
+            ? nextOverlay.active_skin_name ?? "League Gameplay"
+            : nextOverlay.last_played_skin_name ?? "Client / Lobby",
+        theme:
+          targetMode === "to_game"
+            ? nextOverlay.overlay_theme
+            : nextOverlay.last_played_skin_theme,
+      };
+      setActiveStinger(stinger);
+      if (stingerTimerRef.current) {
+        window.clearTimeout(stingerTimerRef.current);
+      }
+      stingerTimerRef.current = window.setTimeout(() => {
+        setActiveStinger(null);
+      }, 2400);
+      onNotify(
+        targetMode === "to_game"
+          ? `Cut to Game (${gameSceneName || "League Gameplay"}) with Skin Stinger.`
+          : `Cut to Lobby (${lobbySceneName || "Client / Lobby"}) with Last-Skin Stinger.`
+      );
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : "Failed to trigger scene stinger."
+      );
+    } finally {
+      setIsCuttingScene(false);
+    }
   };
 
   const handleConnectObs = async () => {
@@ -157,11 +287,11 @@ export function ObsOverlaysView({
     try {
       await triggerTestOverlayAlert(
         "four",
-        "IV — FOUR!",
-        "Long-Range Quadra Execute"
+        "In carnage, I bloom.",
+        "Quartet Execution"
       );
       await onRefreshDashboard();
-      onNotify('Triggered "IV — FOUR!" overlay alert.');
+      onNotify('Triggered "In carnage, I bloom." overlay alert.');
     } catch (err) {
       onNotify(
         err instanceof Error ? err.message : "Failed to trigger overlay alert."
@@ -173,11 +303,11 @@ export function ObsOverlaysView({
     try {
       await triggerTestOverlayAlert(
         "clutch",
-        "CLUTCH SURVIVAL",
+        "Art requires a certain cruelty.",
         "14% HP 1v1 Outplay"
       );
       await onRefreshDashboard();
-      onNotify("Triggered Clutch <20% HP overlay alert.");
+      onNotify('Triggered "Art requires a certain cruelty." overlay alert.');
     } catch (err) {
       onNotify(
         err instanceof Error ? err.message : "Failed to trigger clutch alert."
@@ -428,6 +558,139 @@ export function ObsOverlaysView({
             </div>
           </div>
 
+          {/* OBS Scene Cuts & Last-Skin Stinger */}
+          <div className="linear-card space-y-3.5 p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-[14px] font-semibold tracking-[-0.01em] text-ink">
+                <ArrowRightLeft
+                  className="h-4 w-4 text-ink-subtle"
+                  aria-hidden="true"
+                />
+                <span>OBS Scene Cuts &amp; Last-Skin Stinger</span>
+              </h2>
+
+              <button
+                type="button"
+                onClick={handleRefreshScenes}
+                disabled={isLoadingScenes}
+                className="button-secondary min-h-8 px-2.5 py-1 text-[11px]"
+              >
+                {isLoadingScenes ? (
+                  <Loader2
+                    className="h-3 w-3 animate-spin"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                )}
+                <span>Refresh Scenes</span>
+              </button>
+            </div>
+
+            <label className="linear-card-elevated flex min-h-10 cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5 text-[12px] font-medium text-ink">
+              <span>Auto-Switch OBS Scenes (Game &lt;-&gt; Client)</span>
+              <input
+                type="checkbox"
+                checked={autoSwitchScenes}
+                onChange={(e) =>
+                  void handleToggleAutoSwitchScenes(e.target.checked)
+                }
+                className="h-4 w-4 accent-primary"
+              />
+            </label>
+
+            <datalist id="obs-scenes-list">
+              {obsScenes.map((scene) => (
+                <option key={scene} value={scene} />
+              ))}
+            </datalist>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="obs-game-scene-input"
+                  className="block text-[12px] font-medium text-ink-muted"
+                >
+                  Game Scene
+                </label>
+                <input
+                  id="obs-game-scene-input"
+                  type="text"
+                  list="obs-scenes-list"
+                  value={gameSceneName}
+                  onChange={(e) => setGameSceneName(e.target.value)}
+                  placeholder="League Gameplay"
+                  className="text-input mt-1.5 text-[12px]"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="obs-lobby-scene-input"
+                  className="block text-[12px] font-medium text-ink-muted"
+                >
+                  Client / Lobby Scene
+                </label>
+                <input
+                  id="obs-lobby-scene-input"
+                  type="text"
+                  list="obs-scenes-list"
+                  value={lobbySceneName}
+                  onChange={(e) => setLobbySceneName(e.target.value)}
+                  placeholder="Client / Lobby"
+                  className="text-input mt-1.5 text-[12px]"
+                />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleSaveSceneMapping}
+              disabled={isSavingScenes}
+              className="button-secondary w-full"
+            >
+              {isSavingScenes ? (
+                <>
+                  <Loader2
+                    className="h-3.5 w-3.5 animate-spin"
+                    aria-hidden="true"
+                  />
+                  <span>Saving Scene Mapping…</span>
+                </>
+              ) : (
+                <>
+                  <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Save Scene Mapping</span>
+                </>
+              )}
+            </button>
+
+            <div className="grid grid-cols-1 gap-2 border-t border-hairline pt-3 sm:grid-cols-2">
+              <button
+                type="button"
+                disabled={isCuttingScene}
+                onClick={() => void handleTriggerSceneCut("to_game")}
+                className="button-primary px-3 text-[12px]"
+              >
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Cut to Game (Skin Stinger)</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={isCuttingScene}
+                onClick={() => void handleTriggerSceneCut("to_lobby")}
+                className="button-secondary px-3 text-[12px]"
+              >
+                <History
+                  className="h-3.5 w-3.5 text-ink-subtle"
+                  aria-hidden="true"
+                />
+                <span>Cut to Lobby (Last-Skin Stinger)</span>
+              </button>
+            </div>
+          </div>
+
           {/* Flight Recorder .jsonl Replay */}
           <form onSubmit={handleReplayFlight} className="linear-card p-4 sm:p-5">
             <h2 className="flex items-center gap-2 text-[14px] font-semibold tracking-[-0.01em] text-ink">
@@ -544,6 +807,33 @@ export function ObsOverlaysView({
                   }}
                   className="relative z-10 border-0 bg-transparent"
                 />
+
+                {/* Preview Curtain Wipe Overlay in standalone browser mock mode */}
+                {!isTauriRuntime() && activeStinger && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-canvas/92 px-6 text-center backdrop-blur-sm transition-opacity"
+                  >
+                    <div className="border-y border-primary/70 bg-surface-1/90 px-8 py-5">
+                      <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-primary">
+                        {activeStinger.kind === "to_game"
+                          ? "Scene Cut · Skin Stinger"
+                          : "Scene Cut · Last-Skin Stinger"}{" "}
+                        ·{" "}
+                        {OVERLAY_SKIN_THEMES.find(
+                          (t) => t.value === activeStinger.theme
+                        )?.label ?? activeStinger.theme}
+                      </p>
+                      <p className="mt-1.5 text-[20px] font-semibold tracking-[-0.02em] text-ink">
+                        {activeStinger.headline}
+                      </p>
+                      <p className="mt-1 text-[12px] text-ink-muted">
+                        {activeStinger.subline}
+                      </p>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -566,27 +856,39 @@ export function ObsOverlaysView({
                 )}
               </div>
 
-              <span className="status-badge">
-                <span
-                  aria-hidden="true"
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    overlay.active_skin_name ? "bg-success" : "bg-ink-tertiary"
-                  }`}
-                />
-                <span>
-                  {overlay.active_skin_name
-                    ? `Auto-Synced: ${overlay.active_skin_name}`
-                    : "Manual / Default"}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="status-badge">
+                  <span
+                    aria-hidden="true"
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      overlay.active_skin_name ? "bg-success" : "bg-ink-tertiary"
+                    }`}
+                  />
+                  <span>
+                    {overlay.active_skin_name
+                      ? `Auto-Synced: ${overlay.active_skin_name}`
+                      : "Manual / Default"}
+                  </span>
                 </span>
-              </span>
+
+                {overlay.last_played_skin_name && (
+                  <span className="status-badge">
+                    <span
+                      aria-hidden="true"
+                      className="h-1.5 w-1.5 rounded-full bg-primary"
+                    />
+                    <span>Last Played: {overlay.last_played_skin_name}</span>
+                  </span>
+                )}
+              </div>
             </div>
 
             <div
               role="group"
               aria-label="Overlay skin theme"
-              className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5"
+              className="grid grid-cols-2 gap-2 sm:grid-cols-3"
             >
-              {OVERLAY_THEME_OPTIONS.map((option) => {
+              {OVERLAY_SKIN_THEMES.map((option) => {
                 const active = overlay.overlay_theme === option.value;
                 return (
                   <button
@@ -609,7 +911,7 @@ export function ObsOverlaysView({
                         active ? "bg-primary" : "bg-ink-tertiary"
                       }`}
                     />
-                    <span className="truncate">{option.label}</span>
+                    <span>{option.label}</span>
                   </button>
                 );
               })}
@@ -635,14 +937,14 @@ export function ObsOverlaysView({
               </span>
             </div>
 
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <button
                 type="button"
                 onClick={handleTriggerFourAlert}
                 className="button-primary px-3 text-[12px]"
               >
-                <Flame className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Trigger IV — FOUR!</span>
+                <Flame className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>In carnage, I bloom.</span>
               </button>
 
               <button
@@ -650,8 +952,11 @@ export function ObsOverlaysView({
                 onClick={handleTriggerClutchAlert}
                 className="button-secondary px-3 text-[12px]"
               >
-                <Shield className="h-3.5 w-3.5 text-ink-subtle" aria-hidden="true" />
-                <span>Trigger Clutch &lt;20% HP</span>
+                <Shield
+                  className="h-3.5 w-3.5 shrink-0 text-ink-subtle"
+                  aria-hidden="true"
+                />
+                <span>Art requires a certain cruelty.</span>
               </button>
 
               <button

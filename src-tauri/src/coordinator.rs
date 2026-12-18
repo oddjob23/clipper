@@ -5,16 +5,17 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use anyhow::{bail, Context, Result};
 use chrono::Utc;
 use jnr_media::{
-    EditedShortExtractor, FfmpegSidecar, MediaRenderer, RenderShortOptions,
+    EditedShortExtractor, FfmpegSidecar, MediaRenderer, RenderShortOptions, StudioEditorEngine,
     SyntheticFixtureGenerator, VisionAnalyzer,
 };
 use jnr_obs::{MockObsConfig, MockObsServer, ObsController};
 use jnr_riot::{resolve_overlay_skin_theme, RiotPoller, RiotSimulator};
 use jnr_storage::{new_overlay_alert, OverlayServer, OverlayServerHandle, StorageDb};
 use jnr_types::{
-    AppSettings, CandidateEvent, ClipFilter, ClipRecord, DashboardState, DemoSimResult,
-    EditTemplate, MontageRecord, MontageRequest, MusicTrack, ObsStatus, OverlaySkinTheme,
-    OverlayState, PlayTag, RecoveredShortImportResult, RiotLifecycleEvent,
+    AppSettings, AudioWaveformPeaks, CandidateEvent, ClipFilter, ClipRecord, DashboardState,
+    DemoSimResult, EditTemplate, EditorExportResult, EditorProject, MontageRecord, MontageRequest,
+    MusicTrack, ObsStatus, OverlaySkinTheme, OverlayState, OverlayTransition, PlayTag,
+    ProxyMediaResult, RecoveredShortImportResult, RiotLifecycleEvent,
 };
 use parking_lot::Mutex;
 use tokio::sync::mpsc;
@@ -47,6 +48,10 @@ impl StudioCoordinator {
 
         let initial_clips = db.list_clips(&ClipFilter::default())?;
         let mut initial_overlay = OverlayState::default();
+        initial_overlay.last_played_skin_theme = settings.last_played_skin_theme;
+        initial_overlay.last_played_skin_name = settings.last_played_skin_name.clone();
+        initial_overlay.overlay_theme = settings.last_played_skin_theme;
+        initial_overlay.active_skin_name = settings.last_played_skin_name.clone();
 
         let overlay = match OverlayServer::start(desired_port, &library_dir, initial_overlay.clone()).await {
             Ok(handle) => handle,
@@ -82,6 +87,10 @@ impl StudioCoordinator {
         initial_overlay.queue_reel_urls = collect_queue_reel_urls(&base_url, &initial_clips);
         overlay.update_state(|st| {
             st.queue_reel_urls = initial_overlay.queue_reel_urls.clone();
+            st.last_played_skin_theme = settings.last_played_skin_theme;
+            st.last_played_skin_name = settings.last_played_skin_name.clone();
+            st.overlay_theme = settings.last_played_skin_theme;
+            st.active_skin_name = settings.last_played_skin_name.clone();
         });
 
         // Warm encoder detection cache early.
@@ -163,18 +172,31 @@ impl StudioCoordinator {
                                     obs_recording = true;
                                 }
                             }
+                            let cur_settings = this.db.get_settings().unwrap_or_default();
+                            if detected_theme != OverlaySkinTheme::Default || skin_name.is_some() {
+                                let mut updated_settings = cur_settings.clone();
+                                updated_settings.last_played_skin_theme = detected_theme;
+                                updated_settings.last_played_skin_name = skin_name.clone();
+                                let _ = this.db.save_settings(&updated_settings);
+                            }
+
                             this.overlay.update_state(|st| {
                                 st.riot_connected = true;
                                 st.in_active_match = true;
                                 st.obs_recording = obs_recording;
                                 st.active_champion = champion_name;
                                 st.active_skin_id = skin_id;
-                                st.active_skin_name = skin_name;
+                                st.active_skin_name = skin_name.clone();
                                 st.overlay_theme = detected_theme;
+                                st.last_played_skin_theme = detected_theme;
+                                st.last_played_skin_name = skin_name.clone();
                                 st.current_kills = 0;
                                 st.current_deaths = 0;
                                 st.current_assists = 0;
                             });
+                            if cur_settings.auto_switch_scenes {
+                                let _ = this.trigger_scene_cut("to_game").await;
+                            }
                             this.emit_overlay_and_dashboard();
                         }
                         RiotLifecycleEvent::StatsUpdated {
@@ -233,6 +255,14 @@ impl StudioCoordinator {
                                 active_candidates.clear();
                             }
                             active_match_id = None;
+                            if this
+                                .db
+                                .get_settings()
+                                .map(|s| s.auto_switch_scenes)
+                                .unwrap_or(false)
+                            {
+                                let _ = this.trigger_scene_cut("to_lobby").await;
+                            }
                             this.emit_overlay_and_dashboard();
                         }
                     }
@@ -980,11 +1010,179 @@ impl StudioCoordinator {
     }
 
     pub fn set_overlay_theme(&self, theme: OverlaySkinTheme) -> OverlayState {
+        if let Ok(mut settings) = self.db.get_settings() {
+            settings.last_played_skin_theme = theme;
+            let _ = self.db.save_settings(&settings);
+        }
         self.overlay.update_state(|st| {
             st.overlay_theme = theme;
+            st.last_played_skin_theme = theme;
         });
         self.emit_overlay_and_dashboard();
         self.overlay.current_state()
+    }
+
+    pub async fn list_obs_scenes(&self) -> Result<Vec<String>> {
+        let guard = self.obs.lock().await;
+        if let Some(obs) = guard.as_ref() {
+            obs.list_scenes().await
+        } else {
+            Ok(vec![
+                "League Gameplay".to_string(),
+                "Client / Lobby".to_string(),
+            ])
+        }
+    }
+
+    pub async fn trigger_scene_cut(&self, target_mode: &str) -> Result<OverlayState> {
+        let settings = self.db.get_settings().unwrap_or_default();
+        let is_to_game = target_mode == "to_game";
+
+        let target_scene = if is_to_game {
+            settings.game_scene_name.clone()
+        } else {
+            settings.lobby_scene_name.clone()
+        };
+
+        let cur = self.overlay.current_state();
+        let stinger_theme = if cur.last_played_skin_theme != OverlaySkinTheme::Default {
+            cur.last_played_skin_theme
+        } else if cur.overlay_theme != OverlaySkinTheme::Default {
+            cur.overlay_theme
+        } else {
+            settings.last_played_skin_theme
+        };
+
+        let skin_label = cur
+            .last_played_skin_name
+            .clone()
+            .or_else(|| cur.active_skin_name.clone())
+            .or_else(|| settings.last_played_skin_name.clone())
+            .unwrap_or_else(|| "Signature Stage".to_string());
+
+        let (headline, subline) = if is_to_game {
+            (
+                "The stage is set.".to_string(),
+                format!("{skin_label} — Entering Rift"),
+            )
+        } else {
+            (
+                "Perfection isn't good enough.".to_string(),
+                format!("{skin_label} — Returning to Client"),
+            )
+        };
+
+        let transition = OverlayTransition {
+            id: Uuid::new_v4().to_string(),
+            kind: if is_to_game {
+                "to_game".to_string()
+            } else {
+                "to_lobby".to_string()
+            },
+            headline,
+            subline,
+            theme: stinger_theme,
+        };
+
+        self.overlay.update_state(|st| {
+            st.transition_stinger = Some(transition);
+            st.in_active_match = is_to_game;
+            if !is_to_game && st.last_played_skin_theme != OverlaySkinTheme::Default {
+                st.overlay_theme = st.last_played_skin_theme;
+            }
+        });
+        self.emit_overlay_and_dashboard();
+
+        // Wait ~480ms so the stinger curtain closes completely before cutting the OBS scene behind it.
+        if let Some(scene_name) = target_scene.filter(|s| !s.trim().is_empty()) {
+            let obs_opt = self.obs.lock().await.clone();
+            if let Some(obs) = obs_opt {
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(480)).await;
+                    if let Err(err) = obs.set_program_scene(&scene_name).await {
+                        warn!(scene = %scene_name, error = %err, "OBS auto scene switch failed");
+                    }
+                });
+            }
+        }
+
+        Ok(self.overlay.current_state())
+    }
+
+    pub async fn prepare_editor_proxy(&self, clip_id: &str) -> Result<ProxyMediaResult> {
+        let clip = self
+            .db
+            .get_clip(clip_id)?
+            .with_context(|| format!("clip {clip_id} not found"))?;
+        let raw_path = PathBuf::from(&clip.raw_clip_path);
+        let source_path = if raw_path.is_file() {
+            raw_path
+        } else if let Some(rendered) = clip.rendered_short_path.as_deref().map(PathBuf::from).filter(|p| p.is_file()) {
+            rendered
+        } else {
+            bail!("no local media source found for clip {clip_id}");
+        };
+
+        let proxy_rel = format!("proxies/{clip_id}_360p.mp4");
+        let proxy_path = self.library_dir.join(&proxy_rel);
+        let info = StudioEditorEngine::generate_edit_proxy(&self.sidecar, &source_path, &proxy_path).await?;
+        Ok(ProxyMediaResult {
+            clip_id: clip_id.to_string(),
+            proxy_url: self.overlay.media_url_for(&proxy_rel),
+            duration_sec: info.duration_sec,
+        })
+    }
+
+    pub async fn get_audio_waveform(&self, track_id: &str) -> Result<AudioWaveformPeaks> {
+        let track = self
+            .db
+            .list_music_tracks()?
+            .into_iter()
+            .find(|t| t.id == track_id)
+            .with_context(|| format!("music track {track_id} not found"))?;
+        let path = PathBuf::from(&track.file_path);
+        StudioEditorEngine::extract_audio_peaks(&self.sidecar, track_id, &path, 120).await
+    }
+
+    pub async fn render_editor_project(&self, project: EditorProject) -> Result<EditorExportResult> {
+        if project.segments.is_empty() {
+            bail!("add at least one clip segment to export from Studio Editor");
+        }
+        let stem = MediaRenderer::unique_output_stem("editor_short");
+        let out_rel = format!("exports/{stem}.mp4");
+        let out_path = self.library_dir.join(&out_rel);
+        let temp_dir = self.library_dir.join("exports").join(format!("tmp_{stem}"));
+
+        let music_path = if let Some(ref tid) = project.music_track_id {
+            self.db
+                .list_music_tracks()?
+                .into_iter()
+                .find(|t| &t.id == tid)
+                .map(|t| PathBuf::from(t.file_path))
+                .filter(|p| p.is_file())
+        } else {
+            None
+        };
+
+        let duration_sec = StudioEditorEngine::render_editor_project(
+            &self.sidecar,
+            &project,
+            music_path.as_deref(),
+            &out_path,
+            &temp_dir,
+        )
+        .await?;
+        let _ = std::fs::remove_dir_all(&temp_dir);
+
+        let probed = self.sidecar.probe_media(&out_path).await?;
+        Ok(EditorExportResult {
+            output_path: out_path.to_string_lossy().to_string(),
+            media_url: self.overlay.media_url_for(&out_rel),
+            duration_sec,
+            width: probed.width,
+            height: probed.height,
+            title: project.title,
+        })
     }
 
     pub async fn run_demo_match_simulation(&self) -> Result<DemoSimResult> {
@@ -1203,10 +1401,10 @@ impl StudioCoordinator {
             let sublabel = candidate
                 .victim_champion
                 .as_deref()
-                .map(|c| format!("4th Kill Milestone vs {c}"))
-                .unwrap_or_else(|| "Quadra / 4th Kill Milestone".to_string());
+                .map(|c| format!("Curtain Call Finale vs {c}"))
+                .unwrap_or_else(|| "Quadra Kill Execution".to_string());
             self.overlay
-                .push_alert(new_overlay_alert("four", "IV — FOUR!", sublabel));
+                .push_alert(new_overlay_alert("four", "In carnage, I bloom.", sublabel));
             self.emit_overlay_updated();
         } else if candidate.tags.contains(&PlayTag::ClutchLowHp) {
             let sublabel = candidate
@@ -1214,13 +1412,28 @@ impl StudioCoordinator {
                 .as_deref()
                 .map(|c| {
                     format!(
-                        "{:.0}% HP Clutch 1v1 vs {c}",
+                        "{:.0}% HP 1v1 Survival vs {c}",
                         candidate.min_hp_pct_window * 100.0
                     )
                 })
-                .unwrap_or_else(|| "Low HP Clutch Outplay".to_string());
-            self.overlay
-                .push_alert(new_overlay_alert("clutch", "CLUTCH SURVIVAL", sublabel));
+                .unwrap_or_else(|| "Low HP 1v1 Survival".to_string());
+            self.overlay.push_alert(new_overlay_alert(
+                "clutch",
+                "Art requires a certain cruelty.",
+                sublabel,
+            ));
+            self.emit_overlay_updated();
+        } else if candidate.tags.contains(&PlayTag::Multikill) {
+            let sublabel = candidate
+                .victim_champion
+                .as_deref()
+                .map(|c| format!("Multikill vs {c}"))
+                .unwrap_or_else(|| "Rapid Multikill".to_string());
+            self.overlay.push_alert(new_overlay_alert(
+                "multikill",
+                "Smile! Everyone is watching.",
+                sublabel,
+            ));
             self.emit_overlay_updated();
         }
     }
@@ -1623,6 +1836,8 @@ fn ensure_library_dirs(root: &Path) -> Result<()> {
         "montages",
         "recovered",
         "youtube_imports",
+        "proxies",
+        "exports",
         "music",
         "flights",
         "fixtures",

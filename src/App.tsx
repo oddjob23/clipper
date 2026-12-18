@@ -8,6 +8,7 @@ import {
   type StudioTabId,
 } from "./components/SidebarNav";
 import { SniperChamberView } from "./components/SniperChamberView";
+import { StudioEditorView } from "./components/StudioEditorView";
 import { TopCommandBar } from "./components/TopCommandBar";
 import {
   formatClipHeading,
@@ -52,6 +53,10 @@ export function App() {
   });
 
   const [chamberClipIds, setChamberClipIds] = useState<string[]>([]);
+  const [editorSeedRequest, setEditorSeedRequest] = useState<{
+    clip: ClipRecord;
+    nonce: number;
+  } | null>(null);
   const [isSimulating, setIsSimulating] = useState(false);
   const [simulationStage, setSimulationStage] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -236,6 +241,12 @@ export function App() {
     setChamberClipIds((prev) => prev.filter((id) => id !== clipId));
   };
 
+  const handleOpenInEditor = (clip: ClipRecord) => {
+    setEditorSeedRequest({ clip, nonce: Date.now() });
+    setActiveTab("editor");
+    notify(`Loaded ${formatClipHeading(clip)} into Studio Editor.`);
+  };
+
   const chamberClips = chamberClipIds
     .map((id) => allClipsForChamber.find((c) => c.id === id))
     .filter((c): c is ClipRecord => Boolean(c));
@@ -292,6 +303,8 @@ export function App() {
     switch (activeTab) {
       case "clips":
         return `${dashboard.clips_count} clip${dashboard.clips_count === 1 ? "" : "s"} · ${activeTabDef.subtitle}`;
+      case "editor":
+        return activeTabDef.subtitle;
       case "chamber":
         return `${chamberClips.length}/4 loaded · ${montages.length} rendered`;
       case "obs":
@@ -325,68 +338,90 @@ export function App() {
         />
 
         <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-4 sm:px-6 sm:py-5">
+          {activeTab !== "editor" && (
+            <div
+              role="tabpanel"
+              id={`panel-${activeTab}`}
+              aria-labelledby={`tab-${activeTab}`}
+            >
+              {activeTab === "clips" && (
+                <ClipVaultView
+                  clips={clips}
+                  filter={clipFilter}
+                  chamberClipIds={chamberClipIds}
+                  importPanelOpen={importPanelOpen}
+                  onSetImportPanelOpen={setImportPanelOpen}
+                  onFilterChange={setClipFilter}
+                  onClipsUpdated={async () => {
+                    await Promise.all([refreshClips(), refreshDashboard()]);
+                  }}
+                  onAddToChamber={handleAddToChamber}
+                  onOpenInEditor={handleOpenInEditor}
+                  onNotify={notify}
+                />
+              )}
+
+              {activeTab === "chamber" && (
+                <SniperChamberView
+                  chamberClips={chamberClips}
+                  availableClips={allClipsForChamber}
+                  nextPartNumber={dashboard.settings.next_sniper_part_number}
+                  musicTracks={musicTracks}
+                  montages={montages}
+                  onReorderChamber={handleReorderChamber}
+                  onRemoveFromChamber={handleRemoveFromChamber}
+                  onAddToChamber={handleAddToChamber}
+                  onAutoLoadChamber={handleAutoLoadChamber}
+                  onClearChamber={() => setChamberClipIds([])}
+                  onMontageBuilt={async () => {
+                    await Promise.all([
+                      refreshMontages(),
+                      refreshClips(),
+                      refreshDashboard(),
+                    ]);
+                  }}
+                  onGoToVault={() => setActiveTab("clips")}
+                  onNotify={notify}
+                />
+              )}
+
+              {activeTab === "obs" && (
+                <ObsOverlaysView
+                  dashboard={dashboard}
+                  onRefreshDashboard={refreshDashboard}
+                  onNotify={notify}
+                />
+              )}
+
+              {activeTab === "settings" && (
+                <MusicSettingsView
+                  settings={dashboard.settings}
+                  musicTracks={musicTracks}
+                  onTracksUpdated={refreshTracks}
+                  onSettingsUpdated={refreshDashboard}
+                  onNotify={notify}
+                />
+              )}
+            </div>
+          )}
+
           <div
             role="tabpanel"
-            id={`panel-${activeTab}`}
-            aria-labelledby={`tab-${activeTab}`}
+            id="panel-editor"
+            aria-labelledby="tab-editor"
+            hidden={activeTab !== "editor"}
           >
-            {activeTab === "clips" && (
-              <ClipVaultView
-                clips={clips}
-                filter={clipFilter}
-                chamberClipIds={chamberClipIds}
-                importPanelOpen={importPanelOpen}
-                onSetImportPanelOpen={setImportPanelOpen}
-                onFilterChange={setClipFilter}
-                onClipsUpdated={async () => {
-                  await Promise.all([refreshClips(), refreshDashboard()]);
-                }}
-                onAddToChamber={handleAddToChamber}
-                onNotify={notify}
-              />
-            )}
-
-            {activeTab === "chamber" && (
-              <SniperChamberView
-                chamberClips={chamberClips}
-                availableClips={allClipsForChamber}
-                nextPartNumber={dashboard.settings.next_sniper_part_number}
-                musicTracks={musicTracks}
-                montages={montages}
-                onReorderChamber={handleReorderChamber}
-                onRemoveFromChamber={handleRemoveFromChamber}
-                onAddToChamber={handleAddToChamber}
-                onAutoLoadChamber={handleAutoLoadChamber}
-                onClearChamber={() => setChamberClipIds([])}
-                onMontageBuilt={async () => {
-                  await Promise.all([
-                    refreshMontages(),
-                    refreshClips(),
-                    refreshDashboard(),
-                  ]);
-                }}
-                onGoToVault={() => setActiveTab("clips")}
-                onNotify={notify}
-              />
-            )}
-
-            {activeTab === "obs" && (
-              <ObsOverlaysView
-                dashboard={dashboard}
-                onRefreshDashboard={refreshDashboard}
-                onNotify={notify}
-              />
-            )}
-
-            {activeTab === "settings" && (
-              <MusicSettingsView
-                settings={dashboard.settings}
-                musicTracks={musicTracks}
-                onTracksUpdated={refreshTracks}
-                onSettingsUpdated={refreshDashboard}
-                onNotify={notify}
-              />
-            )}
+            <StudioEditorView
+              isActive={activeTab === "editor"}
+              availableClips={allClipsForChamber}
+              musicTracks={musicTracks}
+              seedClipRequest={editorSeedRequest}
+              defaultGameVolume={dashboard.settings.game_audio_volume}
+              defaultMusicVolume={dashboard.settings.music_audio_volume}
+              defaultWatermarkEnabled={dashboard.settings.watermark_enabled}
+              onNotify={notify}
+              onGoToVault={() => setActiveTab("clips")}
+            />
           </div>
         </main>
       </div>

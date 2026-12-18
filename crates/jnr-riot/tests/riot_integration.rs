@@ -106,6 +106,42 @@ async fn demo_jhin_match_and_flight_log_replay() {
         jnr_riot::resolve_overlay_skin_theme("Jhin", Some(4), None, None),
         jnr_types::OverlaySkinTheme::Project
     );
+    assert_eq!(
+        jnr_riot::resolve_overlay_skin_theme("Jhin", Some(14), None, None),
+        jnr_types::OverlaySkinTheme::ShanHai
+    );
+    assert_eq!(
+        jnr_riot::resolve_overlay_skin_theme("Jhin", Some(25), None, None),
+        jnr_types::OverlaySkinTheme::Empyrean
+    );
+    assert_eq!(
+        jnr_riot::resolve_overlay_skin_theme("Jhin", Some(36), None, None),
+        jnr_types::OverlaySkinTheme::SoulFighter
+    );
+    assert_eq!(
+        jnr_riot::resolve_overlay_skin_theme("Jhin", Some(37), None, None),
+        jnr_types::OverlaySkinTheme::DarkCosmic
+    );
+    assert_eq!(
+        jnr_riot::resolve_overlay_skin_theme("Jhin", Some(47), None, None),
+        jnr_types::OverlaySkinTheme::Mythmaker
+    );
+    assert_eq!(
+        jnr_riot::resolve_overlay_skin_theme("Jhin", Some(55), None, None),
+        jnr_types::OverlaySkinTheme::BloodMoon
+    );
+    assert_eq!(
+        jnr_riot::resolve_overlay_skin_theme("Jhin", Some(64), None, None),
+        jnr_types::OverlaySkinTheme::BloodMoon
+    );
+    assert_eq!(
+        jnr_riot::resolve_overlay_skin_theme("Jhin", Some(0), None, None),
+        jnr_types::OverlaySkinTheme::Default
+    );
+    assert_eq!(
+        jnr_riot::resolve_overlay_skin_theme("Jhin", Some(23), None, None),
+        jnr_types::OverlaySkinTheme::Default
+    );
 
     // Verify StatsUpdated
     assert!(

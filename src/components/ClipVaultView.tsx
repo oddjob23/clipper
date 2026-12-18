@@ -49,6 +49,7 @@ interface ClipVaultViewProps {
   onFilterChange: (next: ClipFilter) => void;
   onClipsUpdated: () => Promise<void>;
   onAddToChamber: (clip: ClipRecord) => void;
+  onOpenInEditor: (clip: ClipRecord) => void;
   onNotify: (message: string) => void;
 }
 
@@ -84,6 +85,7 @@ export function ClipVaultView({
   onFilterChange,
   onClipsUpdated,
   onAddToChamber,
+  onOpenInEditor,
   onNotify,
 }: ClipVaultViewProps) {
   const [selectedClipId, setSelectedClipId] = useState<string | null>(
@@ -1022,6 +1024,17 @@ export function ClipVaultView({
                     }}
                   />
                 </div>
+
+                <div className="mt-2.5 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => onOpenInEditor(selectedClip)}
+                    className="button-secondary min-h-8 px-2.5 py-1 text-[11px]"
+                  >
+                    <Scissors className="h-3 w-3 text-ink-subtle" aria-hidden="true" />
+                    <span>Open in Editor</span>
+                  </button>
+                </div>
               </div>
 
               {/* Start Trim Slider */}
@@ -1177,9 +1190,19 @@ export function ClipVaultView({
                     />
                     <span>Editing Template</span>
                   </span>
-                  <span className="rounded-xs border border-hairline bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
-                    {formatEditTemplateLabel(selectedClip.edit_template)}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onOpenInEditor(selectedClip)}
+                      className="button-secondary min-h-8 px-2.5 py-1 text-[11px]"
+                    >
+                      <Scissors className="h-3 w-3 text-ink-subtle" aria-hidden="true" />
+                      <span>Open in Editor</span>
+                    </button>
+                    <span className="rounded-xs border border-hairline bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+                      {formatEditTemplateLabel(selectedClip.edit_template)}
+                    </span>
+                  </div>
                 </div>
 
                 <div
@@ -1269,9 +1292,19 @@ export function ClipVaultView({
                       Shorts packaging &amp; capture telemetry
                     </p>
                   </div>
-                  <span className="rounded-xs border border-hairline bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
-                    {formatEditTemplateLabel(selectedClip.edit_template)}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onOpenInEditor(selectedClip)}
+                      className="button-secondary min-h-8 px-2.5 py-1 text-[11px]"
+                    >
+                      <Scissors className="h-3 w-3 text-ink-subtle" aria-hidden="true" />
+                      <span>Open in Editor</span>
+                    </button>
+                    <span className="rounded-xs border border-hairline bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+                      {formatEditTemplateLabel(selectedClip.edit_template)}
+                    </span>
+                  </div>
                 </div>
 
                 {/* Copyable Title + Hashtags */}

@@ -87,9 +87,35 @@ async fn full_e2e_jhin_pipeline_montage_and_edited_short_recovery() {
         .expect("update_clip_metadata");
     assert_eq!(updated_meta.suggested_title, "14% HP 1v1 Outplay vs Caitlyn");
 
-    // Verify skin theme switching persists in OverlayState.
+    // Verify skin theme switching & last-played skin stinger transitions.
     let themed = coordinator.set_overlay_theme(jnr_types::OverlaySkinTheme::DarkCosmic);
     assert_eq!(themed.overlay_theme, jnr_types::OverlaySkinTheme::DarkCosmic);
+    assert_eq!(themed.last_played_skin_theme, jnr_types::OverlaySkinTheme::DarkCosmic);
+
+    let stinger_state = coordinator
+        .trigger_scene_cut("to_lobby")
+        .await
+        .expect("trigger_scene_cut");
+    assert_eq!(
+        stinger_state
+            .transition_stinger
+            .as_ref()
+            .map(|t| t.kind.as_str()),
+        Some("to_lobby")
+    );
+
+    // Verify low-CPU proxy generation & audio waveform extraction.
+    let proxy = coordinator
+        .prepare_editor_proxy(&cait_clip.id)
+        .await
+        .expect("prepare_editor_proxy");
+    assert!(proxy.proxy_url.contains("_360p.mp4"));
+    let tracks_for_wave = coordinator.list_music_tracks().expect("list_music_tracks");
+    let wave = coordinator
+        .get_audio_waveform(&tracks_for_wave[0].id)
+        .await
+        .expect("get_audio_waveform");
+    assert_eq!(wave.peaks.len(), 120);
 
     // Verify Curtain Call detection upgraded Ezreal/Thresh clips.
     let curtain_clips: Vec<_> = sim_res

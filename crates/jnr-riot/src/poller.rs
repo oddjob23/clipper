@@ -860,8 +860,10 @@ fn parse_skin_id_from_raw(raw_skin_name: Option<&str>) -> Option<u32> {
 }
 
 /// Maps Riot Live Client `skinName` / `rawSkinName` / `skinID` to a synced OBS overlay theme.
-/// Supports Jhin DDragon skin indices (`1` High Noon, `2` Blood Moon, `4` PROJECT, `5` Dark Cosmic)
-/// and universal thematic skin keywords across any champion.
+/// Supports all 14 Jhin Data Dragon skin indices (`0` Base, `1` High Noon, `2` Blood Moon,
+/// `3` SKT T1, `4` PROJECT, `5` Dark Cosmic, `14` Shan Hai Scrolls, `23` DWG, `25` Empyrean,
+/// `36` Soul Fighter, `37` Dark Cosmic Erasure, `47` Mythmaker, `55` Arcana, `64` Broken Covenant)
+/// and universal skin-line keyword matching across any champion.
 pub fn resolve_overlay_skin_theme(
     champion_name: &str,
     skin_id: Option<u32>,
@@ -870,13 +872,33 @@ pub fn resolve_overlay_skin_theme(
 ) -> OverlaySkinTheme {
     if let Some(name) = skin_name {
         let lower = name.to_ascii_lowercase();
+        if lower.contains("shan hai") {
+            return OverlaySkinTheme::ShanHai;
+        }
+        if lower.contains("empyrean") {
+            return OverlaySkinTheme::Empyrean;
+        }
+        if lower.contains("soul fighter") {
+            return OverlaySkinTheme::SoulFighter;
+        }
+        if lower.contains("mythmaker") {
+            return OverlaySkinTheme::Mythmaker;
+        }
         if lower.contains("high noon") {
             return OverlaySkinTheme::HighNoon;
         }
-        if lower.contains("dark cosmic") || lower.contains("cosmic") || lower.contains("dark star") {
+        if lower.contains("dark cosmic")
+            || lower.contains("cosmic")
+            || lower.contains("dark star")
+            || lower.contains("erasure")
+        {
             return OverlaySkinTheme::DarkCosmic;
         }
-        if lower.contains("blood moon") {
+        if lower.contains("blood moon")
+            || lower.contains("arcana")
+            || lower.contains("broken covenant")
+            || lower.contains("skt")
+        {
             return OverlaySkinTheme::BloodMoon;
         }
         if lower.contains("project") || lower.contains("pulsefire") || lower.contains("cyber") {
@@ -888,9 +910,13 @@ pub fn resolve_overlay_skin_theme(
     if champion_name.eq_ignore_ascii_case("Jhin") {
         match resolved_id {
             Some(1) => return OverlaySkinTheme::HighNoon,
-            Some(2) => return OverlaySkinTheme::BloodMoon,
+            Some(2 | 3 | 55 | 64) => return OverlaySkinTheme::BloodMoon,
             Some(4) => return OverlaySkinTheme::Project,
-            Some(5) => return OverlaySkinTheme::DarkCosmic,
+            Some(5 | 37) => return OverlaySkinTheme::DarkCosmic,
+            Some(14) => return OverlaySkinTheme::ShanHai,
+            Some(25) => return OverlaySkinTheme::Empyrean,
+            Some(36) => return OverlaySkinTheme::SoulFighter,
+            Some(47) => return OverlaySkinTheme::Mythmaker,
             _ => {}
         }
     }
