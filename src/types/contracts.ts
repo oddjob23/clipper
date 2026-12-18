@@ -9,6 +9,19 @@ export type PlayTag =
 
 export type ShortFormat = "single_play" | "sniper_montage";
 
+export type OverlaySkinTheme =
+  | "default"
+  | "high_noon"
+  | "dark_cosmic"
+  | "blood_moon"
+  | "project";
+
+export type EditTemplate =
+  | "jnr_signature"
+  | "sniper_punch"
+  | "clutch_impact"
+  | "clean_vertical";
+
 export interface PanKeyframe {
   time_sec: number;
   center_x_norm: number;
@@ -37,6 +50,7 @@ export interface ClipRecord {
   used_in_montage_id: string | null;
   is_recovered_from_short: boolean;
   preserve_original_audio: boolean;
+  edit_template: EditTemplate;
 }
 
 export interface RecoveredShortImportResult {
@@ -96,6 +110,9 @@ export interface OverlayState {
   obs_connected: boolean;
   obs_recording: boolean;
   active_champion: string;
+  active_skin_id: number | null;
+  active_skin_name: string | null;
+  overlay_theme: OverlaySkinTheme;
   session_wins: number;
   session_losses: number;
   current_kills: number;

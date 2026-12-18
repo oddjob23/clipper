@@ -5,8 +5,9 @@ use std::sync::Arc;
 
 use coordinator::StudioCoordinator;
 use jnr_types::{
-    AppSettings, ClipFilter, ClipRecord, DashboardState, DemoSimResult, MontageRecord,
-    MontageRequest, MusicTrack, ObsStatus, OverlayState, RecoveredShortImportResult,
+    AppSettings, ClipFilter, ClipRecord, DashboardState, DemoSimResult, EditTemplate,
+    MontageRecord, MontageRequest, MusicTrack, ObsStatus, OverlaySkinTheme, OverlayState, PlayTag,
+    RecoveredShortImportResult,
 };
 use tauri::State;
 
@@ -149,6 +150,38 @@ async fn inject_obs_overlay(
 }
 
 #[tauri::command]
+async fn apply_clip_template(
+    state: State<'_, AppState>,
+    clip_id: String,
+    edit_template: EditTemplate,
+) -> Result<ClipRecord, String> {
+    state
+        .coordinator
+        .apply_clip_template(&clip_id, edit_template)
+        .await
+        .map_err(to_cmd_err)
+}
+
+#[tauri::command]
+fn update_clip_metadata(
+    state: State<'_, AppState>,
+    clip_id: String,
+    enemy_champion: Option<String>,
+    tags: Vec<PlayTag>,
+    suggested_title: String,
+) -> Result<ClipRecord, String> {
+    state
+        .coordinator
+        .update_clip_metadata(&clip_id, enemy_champion, tags, suggested_title)
+        .map_err(to_cmd_err)
+}
+
+#[tauri::command]
+fn set_overlay_theme(state: State<'_, AppState>, theme: OverlaySkinTheme) -> OverlayState {
+    state.coordinator.set_overlay_theme(theme)
+}
+
+#[tauri::command]
 fn trigger_test_overlay_alert(
     state: State<'_, AppState>,
     kind: String,
@@ -233,6 +266,8 @@ pub fn run() {
             get_dashboard_state,
             list_clips,
             retrim_clip,
+            apply_clip_template,
+            update_clip_metadata,
             import_edited_shorts,
             import_youtube_short,
             run_demo_recover_edited_montage,
@@ -245,6 +280,7 @@ pub fn run() {
             inject_obs_overlay,
             trigger_test_overlay_alert,
             set_overlay_preview_mode,
+            set_overlay_theme,
             run_demo_match_simulation,
             replay_flight_recording,
         ])

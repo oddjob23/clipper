@@ -73,13 +73,39 @@ async fn demo_jhin_match_and_flight_log_replay() {
                 match_id,
                 active_player_name,
                 champion_name,
-            } => Some((match_id.clone(), active_player_name.clone(), champion_name.clone())),
+                skin_id,
+                skin_name,
+            } => Some((
+                match_id.clone(),
+                active_player_name.clone(),
+                champion_name.clone(),
+                *skin_id,
+                skin_name.clone(),
+            )),
             _ => None,
         })
         .expect("expected MatchStarted event");
     assert!(!started.0.is_empty());
     assert_eq!(started.1, "JNR#EUW");
     assert_eq!(started.2, "Jhin");
+    assert_eq!(started.3, Some(1));
+    assert_eq!(started.4.as_deref(), Some("High Noon Jhin"));
+    assert_eq!(
+        jnr_riot::resolve_overlay_skin_theme(&started.2, started.3, started.4.as_deref(), None),
+        jnr_types::OverlaySkinTheme::HighNoon
+    );
+    assert_eq!(
+        jnr_riot::resolve_overlay_skin_theme("Jhin", Some(5), None, None),
+        jnr_types::OverlaySkinTheme::DarkCosmic
+    );
+    assert_eq!(
+        jnr_riot::resolve_overlay_skin_theme("Jhin", Some(2), None, None),
+        jnr_types::OverlaySkinTheme::BloodMoon
+    );
+    assert_eq!(
+        jnr_riot::resolve_overlay_skin_theme("Jhin", Some(4), None, None),
+        jnr_types::OverlaySkinTheme::Project
+    );
 
     // Verify StatsUpdated
     assert!(

@@ -9,12 +9,12 @@ use jnr_media::{
     SyntheticFixtureGenerator, VisionAnalyzer,
 };
 use jnr_obs::{MockObsConfig, MockObsServer, ObsController};
-use jnr_riot::{RiotPoller, RiotSimulator};
+use jnr_riot::{resolve_overlay_skin_theme, RiotPoller, RiotSimulator};
 use jnr_storage::{new_overlay_alert, OverlayServer, OverlayServerHandle, StorageDb};
 use jnr_types::{
     AppSettings, CandidateEvent, ClipFilter, ClipRecord, DashboardState, DemoSimResult,
-    MontageRecord, MontageRequest, MusicTrack, ObsStatus, OverlayState, PlayTag,
-    RecoveredShortImportResult, RiotLifecycleEvent,
+    EditTemplate, MontageRecord, MontageRequest, MusicTrack, ObsStatus, OverlaySkinTheme,
+    OverlayState, PlayTag, RecoveredShortImportResult, RiotLifecycleEvent,
 };
 use parking_lot::Mutex;
 use tokio::sync::mpsc;
@@ -134,10 +134,18 @@ impl StudioCoordinator {
                         RiotLifecycleEvent::MatchStarted {
                             match_id,
                             champion_name,
+                            skin_id,
+                            skin_name,
                             ..
                         } => {
                             active_match_id = Some(match_id.clone());
                             active_candidates.clear();
+                            let detected_theme = resolve_overlay_skin_theme(
+                                &champion_name,
+                                skin_id,
+                                skin_name.as_deref(),
+                                None,
+                            );
                             let log_str = flight_path.to_string_lossy().to_string();
                             *this.last_flight_log_path.lock() = Some(log_str.clone());
                             let _ = this.db.record_match_start(&match_id, Some(&log_str));
@@ -160,6 +168,9 @@ impl StudioCoordinator {
                                 st.in_active_match = true;
                                 st.obs_recording = obs_recording;
                                 st.active_champion = champion_name;
+                                st.active_skin_id = skin_id;
+                                st.active_skin_name = skin_name;
+                                st.overlay_theme = detected_theme;
                                 st.current_kills = 0;
                                 st.current_deaths = 0;
                                 st.current_assists = 0;
@@ -310,6 +321,7 @@ impl StudioCoordinator {
             },
             game_audio_volume: settings.game_audio_volume,
             music_audio_volume: settings.music_audio_volume,
+            edit_template: clip.edit_template,
         };
 
         let rendered_dur =
@@ -331,6 +343,116 @@ impl StudioCoordinator {
             .db
             .get_clip(clip_id)?
             .context("clip vanished after retrim")?;
+        self.emit_event("clip:updated", &updated);
+        self.emit_overlay_and_dashboard();
+        Ok(updated)
+    }
+
+    pub async fn apply_clip_template(
+        &self,
+        clip_id: &str,
+        edit_template: EditTemplate,
+    ) -> Result<ClipRecord> {
+        let clip = self
+            .db
+            .get_clip(clip_id)?
+            .with_context(|| format!("clip {clip_id} not found"))?;
+        let settings = self.db.get_settings()?;
+        let raw_path = PathBuf::from(&clip.raw_clip_path);
+        let raw_info = self.sidecar.probe_media(&raw_path).await?;
+        if !raw_info.duration_sec.is_finite() || raw_info.duration_sec <= 0.1 {
+            bail!(
+                "source clip duration is invalid ({:.2}s): {}",
+                raw_info.duration_sec,
+                raw_path.display()
+            );
+        }
+
+        let max_start = (raw_info.duration_sec - 0.5).max(0.0);
+        let safe_start = clip.trim_start_sec.max(0.0).min(max_start);
+        let min_end = (safe_start + 0.5).min(raw_info.duration_sec);
+        let safe_end = clip
+            .trim_end_sec
+            .max(min_end)
+            .min(raw_info.duration_sec.max(min_end));
+
+        let short_rel = format!("shorts/{clip_id}.mp4");
+        let short_path = self.library_dir.join(&short_rel);
+        let music_path = self.pick_music_path(&clip.tags)?;
+
+        let opts = RenderShortOptions {
+            trim_start_sec: safe_start,
+            trim_end_sec: safe_end,
+            pan_keyframes: clip.pan_keyframes.clone(),
+            is_curtain_call: clip.tags.contains(&PlayTag::CurtainCall),
+            watermark_enabled: settings.watermark_enabled,
+            preserve_original_audio: clip.preserve_original_audio,
+            music_track_path: if clip.preserve_original_audio && clip.is_recovered_from_short {
+                None
+            } else {
+                music_path
+            },
+            game_audio_volume: settings.game_audio_volume,
+            music_audio_volume: settings.music_audio_volume,
+            edit_template,
+        };
+
+        let rendered_dur =
+            MediaRenderer::render_single_short(&self.sidecar, &raw_path, &short_path, &opts).await?;
+        let cache_bust = unix_ms();
+        let media_url = format!("{}?v={cache_bust}", self.overlay.media_url_for(&short_rel));
+
+        self.db.update_clip_template(
+            clip_id,
+            edit_template,
+            Some(&short_path.to_string_lossy()),
+            Some(&media_url),
+            rendered_dur,
+        )?;
+
+        self.refresh_queue_reel_urls()?;
+        let updated = self
+            .db
+            .get_clip(clip_id)?
+            .context("clip vanished after template update")?;
+        let updated = rebase_clip_urls(&self.overlay.base_url(), updated);
+        self.emit_event("clip:updated", &updated);
+        self.emit_overlay_and_dashboard();
+        Ok(updated)
+    }
+
+    pub fn update_clip_metadata(
+        &self,
+        clip_id: &str,
+        enemy_champion: Option<String>,
+        tags: Vec<PlayTag>,
+        suggested_title: String,
+    ) -> Result<ClipRecord> {
+        let cleaned_champ = enemy_champion
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let cleaned_title = if suggested_title.trim().is_empty() {
+            MediaRenderer::generate_jnr_metadata(&tags, cleaned_champ.as_deref(), None).0
+        } else {
+            suggested_title.trim().to_string()
+        };
+        let cleaned_tags = if tags.is_empty() {
+            vec![PlayTag::ManualBookmark]
+        } else {
+            tags
+        };
+
+        self.db.update_clip_metadata(
+            clip_id,
+            cleaned_champ.as_deref(),
+            &cleaned_tags,
+            &cleaned_title,
+        )?;
+        let updated = self
+            .db
+            .get_clip(clip_id)?
+            .context("clip vanished after metadata update")?;
+        let updated = rebase_clip_urls(&self.overlay.base_url(), updated);
         self.emit_event("clip:updated", &updated);
         self.emit_overlay_and_dashboard();
         Ok(updated)
@@ -383,6 +505,11 @@ impl StudioCoordinator {
                     music_track_path: None,
                     game_audio_volume: 1.0,
                     music_audio_volume: 0.0,
+                    edit_template: if seg.is_curtain_call {
+                        EditTemplate::SniperPunch
+                    } else {
+                        EditTemplate::JnrSignature
+                    },
                 };
                 let rendered_dur = MediaRenderer::render_single_short(
                     &self.sidecar,
@@ -401,6 +528,12 @@ impl StudioCoordinator {
 
                 let raw_rel = format!("recovered/{import_id}/recovered_crop_{idx}.mp4");
                 let (title, hashtags) = MediaRenderer::generate_jnr_metadata(&seg.tags, None, None);
+
+                let edit_template = if seg.is_curtain_call {
+                    EditTemplate::SniperPunch
+                } else {
+                    EditTemplate::JnrSignature
+                };
 
                 let clip = ClipRecord {
                     id: clip_id,
@@ -425,6 +558,7 @@ impl StudioCoordinator {
                     used_in_montage_id: None,
                     is_recovered_from_short: true,
                     preserve_original_audio: true,
+                    edit_template,
                 };
                 self.db.upsert_clip(&clip)?;
                 self.emit_event("clip:created", &clip);
@@ -499,7 +633,11 @@ impl StudioCoordinator {
                 "--merge-output-format",
                 "mp4",
                 "--print",
-                "after_move:filepath",
+                "title:%(title)s",
+                "--print",
+                "path:%(filepath)s",
+                "--print",
+                "after_move:path:%(filepath)s",
                 "-o",
             ])
             .arg(&output_template)
@@ -519,13 +657,19 @@ impl StudioCoordinator {
         }
 
         let stdout = String::from_utf8_lossy(&out.stdout);
+        let yt_title = stdout
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("title:"))
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+
         let downloaded_path = stdout
             .lines()
             .rev()
-            .map(str::trim)
-            .find(|line| !line.is_empty())
-            .map(PathBuf::from)
-            .filter(|p| p.is_file())
+            .filter_map(|line| line.trim().strip_prefix("path:"))
+            .map(|p| PathBuf::from(p.trim()))
+            .find(|p| p.is_file())
             .with_context(|| {
                 format!(
                     "yt-dlp finished but did not report a downloaded file (stdout: {})",
@@ -539,12 +683,46 @@ impl StudioCoordinator {
             65,
         );
 
-        let recovered = self
+        let mut recovered = self
             .import_edited_shorts(
                 vec![downloaded_path.to_string_lossy().to_string()],
                 split_montage_cuts,
             )
             .await?;
+
+        if let Some(ref title_text) = yt_title {
+            let (inferred_champ, inferred_tags, _template_hint, clean_label) =
+                infer_youtube_metadata(title_text);
+            let total_imported: usize = recovered.iter().map(|b| b.imported_clips.len()).sum();
+            let mut global_idx = 0usize;
+            for batch in &mut recovered {
+                for clip in &mut batch.imported_clips {
+                    global_idx += 1;
+                    let mut merged_tags = clip.tags.clone();
+                    for t in &inferred_tags {
+                        if !merged_tags.contains(t) {
+                            merged_tags.push(*t);
+                        }
+                    }
+                    let next_champ = clip.enemy_champion.clone().or_else(|| inferred_champ.clone());
+                    let next_title = if total_imported > 1 {
+                        format!(
+                            "{} (Cut {}/{})",
+                            clean_label.as_deref().unwrap_or(title_text),
+                            global_idx,
+                            total_imported
+                        )
+                    } else {
+                        clean_label.clone().unwrap_or_else(|| title_text.clone())
+                    };
+                    if let Ok(updated) =
+                        self.update_clip_metadata(&clip.id, next_champ, merged_tags, next_title)
+                    {
+                        *clip = updated;
+                    }
+                }
+            }
+        }
 
         self.emit_sim_progress("complete", "YouTube Short recovered into Clip Vault", 100);
         Ok(recovered)
@@ -797,7 +975,15 @@ impl StudioCoordinator {
             st.in_active_match = in_active_match;
             st.show_minimap_cover = show_minimap_cover;
         });
-        self.emit_overlay_updated();
+        self.emit_overlay_and_dashboard();
+        self.overlay.current_state()
+    }
+
+    pub fn set_overlay_theme(&self, theme: OverlaySkinTheme) -> OverlayState {
+        self.overlay.update_state(|st| {
+            st.overlay_theme = theme;
+        });
+        self.emit_overlay_and_dashboard();
         self.overlay.current_state()
     }
 
@@ -898,9 +1084,17 @@ impl StudioCoordinator {
                     RiotLifecycleEvent::MatchStarted {
                         match_id: mid,
                         champion_name,
+                        skin_id,
+                        skin_name,
                         ..
                     } => {
                         match_id = mid.clone();
+                        let detected_theme = resolve_overlay_skin_theme(
+                            &champion_name,
+                            skin_id,
+                            skin_name.as_deref(),
+                            None,
+                        );
                         let log_str = flight_log_path.to_string_lossy().to_string();
                         *self.last_flight_log_path.lock() = Some(log_str.clone());
                         self.db.record_match_start(&mid, Some(&log_str))?;
@@ -911,6 +1105,9 @@ impl StudioCoordinator {
                             st.obs_recording = true;
                             st.in_active_match = true;
                             st.active_champion = champion_name;
+                            st.active_skin_id = skin_id;
+                            st.active_skin_name = skin_name;
+                            st.overlay_theme = detected_theme;
                             st.current_kills = 0;
                             st.current_deaths = 0;
                             st.current_assists = 0;
@@ -1124,6 +1321,7 @@ impl StudioCoordinator {
             };
 
             let music_path = self.pick_music_path(&tags)?;
+            let edit_template = recommend_template_for_tags(&tags, ev.min_hp_pct_window);
             let opts = RenderShortOptions {
                 trim_start_sec: 0.0,
                 trim_end_sec: slice_dur,
@@ -1134,6 +1332,7 @@ impl StudioCoordinator {
                 music_track_path: music_path,
                 game_audio_volume: settings.game_audio_volume,
                 music_audio_volume: settings.music_audio_volume,
+                edit_template,
             };
 
             let rendered_dur =
@@ -1173,6 +1372,7 @@ impl StudioCoordinator {
                 used_in_montage_id: None,
                 is_recovered_from_short: false,
                 preserve_original_audio: true,
+                edit_template,
             };
 
             self.db.upsert_clip(&clip)?;
@@ -1318,6 +1518,78 @@ impl StudioCoordinator {
             }
         }
     }
+}
+
+fn recommend_template_for_tags(tags: &[PlayTag], min_hp_pct_window: f64) -> EditTemplate {
+    if tags.contains(&PlayTag::CurtainCall) {
+        EditTemplate::SniperPunch
+    } else if tags.contains(&PlayTag::ClutchLowHp) || min_hp_pct_window < 0.25 {
+        EditTemplate::ClutchImpact
+    } else {
+        EditTemplate::JnrSignature
+    }
+}
+
+fn infer_youtube_metadata(
+    raw_title: &str,
+) -> (Option<String>, Vec<PlayTag>, EditTemplate, Option<String>) {
+    let lower = raw_title.to_ascii_lowercase();
+    let champ_aliases: &[(&str, &str)] = &[
+        ("caitlyn", "Caitlyn"),
+        ("cait", "Caitlyn"),
+        ("ezreal", "Ezreal"),
+        ("thresh", "Thresh"),
+        ("lux", "Lux"),
+        ("syndra", "Syndra"),
+        ("miss fortune", "Miss Fortune"),
+        ("ashe", "Ashe"),
+        ("jinx", "Jinx"),
+        ("draven", "Draven"),
+        ("lucian", "Lucian"),
+        ("kai'sa", "Kai'Sa"),
+        ("kaisa", "Kai'Sa"),
+        ("vayne", "Vayne"),
+        ("samira", "Samira"),
+        ("tristana", "Tristana"),
+        ("xerath", "Xerath"),
+        ("yasuo", "Yasuo"),
+        ("zed", "Zed"),
+        ("blitzcrank", "Blitzcrank"),
+        ("nautilus", "Nautilus"),
+    ];
+
+    let enemy = champ_aliases
+        .iter()
+        .find(|(needle, _)| lower.contains(needle))
+        .map(|(_, canonical)| (*canonical).to_string());
+
+    let mut tags = vec![PlayTag::Recovered];
+    if lower.contains("1v1") || lower.contains("wanted") {
+        tags.push(PlayTag::Solo1v1);
+    }
+    if lower.contains("chasing") || lower.contains("run") || lower.contains("clutch") {
+        tags.push(PlayTag::ClutchLowHp);
+    }
+    if lower.contains("sniper") || lower.contains("ult") {
+        tags.push(PlayTag::CurtainCall);
+    }
+
+    let template = if tags.contains(&PlayTag::ClutchLowHp) {
+        EditTemplate::ClutchImpact
+    } else if tags.contains(&PlayTag::CurtainCall) {
+        EditTemplate::SniperPunch
+    } else {
+        EditTemplate::JnrSignature
+    };
+
+    let clean_label = raw_title
+        .split('#')
+        .next()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    (enemy, tags, template, clean_label)
 }
 
 fn find_yt_dlp_binary() -> Option<PathBuf> {

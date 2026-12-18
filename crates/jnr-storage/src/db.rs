@@ -4,7 +4,8 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use chrono::Utc;
 use jnr_types::{
-    AppSettings, ClipFilter, ClipRecord, MontageRecord, MusicTrack, PanKeyframe, PlayTag,
+    AppSettings, ClipFilter, ClipRecord, EditTemplate, MontageRecord, MusicTrack, PanKeyframe,
+    PlayTag,
 };
 use parking_lot::Mutex;
 use rusqlite::{params, Connection, OptionalExtension, Row};
@@ -98,7 +99,8 @@ impl StorageDb {
                 used_in_short INTEGER NOT NULL DEFAULT 0,
                 used_in_montage_id TEXT,
                 is_recovered_from_short INTEGER NOT NULL DEFAULT 0,
-                preserve_original_audio INTEGER NOT NULL DEFAULT 0
+                preserve_original_audio INTEGER NOT NULL DEFAULT 0,
+                edit_template TEXT NOT NULL DEFAULT 'jnr_signature'
             );
 
             CREATE INDEX IF NOT EXISTS idx_clips_match_id ON clips(match_id);
@@ -130,6 +132,17 @@ impl StorageDb {
             "#,
         )
         .context("failed to initialize sqlite schema")?;
+
+        // Idempotent migration for existing databases missing edit_template.
+        if let Err(err) = conn.execute(
+            "ALTER TABLE clips ADD COLUMN edit_template TEXT NOT NULL DEFAULT 'jnr_signature'",
+            [],
+        ) {
+            let msg = err.to_string();
+            if !msg.contains("duplicate column name") {
+                return Err(err).context("failed migrating clips.edit_template column");
+            }
+        }
 
         info!(db = %label, "initialized StorageDb");
         Ok(Self {
@@ -246,13 +259,13 @@ impl StorageDb {
                 raw_clip_path, rendered_short_path, rendered_media_url, raw_media_url, thumbnail_url,
                 duration_sec, trim_start_sec, trim_end_sec, pan_keyframes_json,
                 suggested_title, suggested_hashtags, used_in_short, used_in_montage_id,
-                is_recovered_from_short, preserve_original_audio
+                is_recovered_from_short, preserve_original_audio, edit_template
              ) VALUES (
                 ?1, ?2, ?3, ?4, ?5, ?6, ?7,
                 ?8, ?9, ?10, ?11, ?12,
                 ?13, ?14, ?15, ?16,
                 ?17, ?18, ?19, ?20,
-                ?21, ?22
+                ?21, ?22, ?23
              )
              ON CONFLICT(id) DO UPDATE SET
                 match_id = excluded.match_id,
@@ -275,7 +288,8 @@ impl StorageDb {
                 used_in_short = excluded.used_in_short,
                 used_in_montage_id = excluded.used_in_montage_id,
                 is_recovered_from_short = excluded.is_recovered_from_short,
-                preserve_original_audio = excluded.preserve_original_audio",
+                preserve_original_audio = excluded.preserve_original_audio,
+                edit_template = excluded.edit_template",
             params![
                 clip.id,
                 clip.match_id,
@@ -299,6 +313,7 @@ impl StorageDb {
                 clip.used_in_montage_id,
                 bool_to_int(clip.is_recovered_from_short),
                 bool_to_int(clip.preserve_original_audio),
+                edit_template_to_str(clip.edit_template),
             ],
         )
         .with_context(|| format!("failed to upsert clip {}", clip.id))?;
@@ -313,7 +328,7 @@ impl StorageDb {
                 raw_clip_path, rendered_short_path, rendered_media_url, raw_media_url, thumbnail_url,
                 duration_sec, trim_start_sec, trim_end_sec, pan_keyframes_json,
                 suggested_title, suggested_hashtags, used_in_short, used_in_montage_id,
-                is_recovered_from_short, preserve_original_audio
+                is_recovered_from_short, preserve_original_audio, edit_template
              FROM clips WHERE id = ?1",
         )?;
 
@@ -336,7 +351,7 @@ impl StorageDb {
                 raw_clip_path, rendered_short_path, rendered_media_url, raw_media_url, thumbnail_url,
                 duration_sec, trim_start_sec, trim_end_sec, pan_keyframes_json,
                 suggested_title, suggested_hashtags, used_in_short, used_in_montage_id,
-                is_recovered_from_short, preserve_original_audio
+                is_recovered_from_short, preserve_original_audio, edit_template
              FROM clips
              ORDER BY created_at DESC, id ASC",
         )?;
@@ -402,6 +417,63 @@ impl StorageDb {
             )
             .with_context(|| format!("failed to update trim for clip {id}"))?;
 
+        if affected == 0 {
+            return Err(StorageError::ClipNotFound(id.to_string()).into());
+        }
+        Ok(())
+    }
+
+    pub fn update_clip_metadata(
+        &self,
+        id: &str,
+        enemy_champion: Option<&str>,
+        tags: &[PlayTag],
+        suggested_title: &str,
+    ) -> Result<()> {
+        let tags_json = serde_json::to_string(tags).context("failed to serialize tags")?;
+        let conn = self.conn.lock();
+        let affected = conn
+            .execute(
+                "UPDATE clips
+                 SET enemy_champion = ?2,
+                     tags_json = ?3,
+                     suggested_title = ?4
+                 WHERE id = ?1",
+                params![id, enemy_champion, tags_json, suggested_title],
+            )
+            .with_context(|| format!("failed to update metadata for clip {id}"))?;
+        if affected == 0 {
+            return Err(StorageError::ClipNotFound(id.to_string()).into());
+        }
+        Ok(())
+    }
+
+    pub fn update_clip_template(
+        &self,
+        id: &str,
+        template: EditTemplate,
+        rendered_short_path: Option<&str>,
+        rendered_media_url: Option<&str>,
+        duration_sec: f64,
+    ) -> Result<()> {
+        let conn = self.conn.lock();
+        let affected = conn
+            .execute(
+                "UPDATE clips
+                 SET edit_template = ?2,
+                     rendered_short_path = ?3,
+                     rendered_media_url = ?4,
+                     duration_sec = ?5
+                 WHERE id = ?1",
+                params![
+                    id,
+                    edit_template_to_str(template),
+                    rendered_short_path,
+                    rendered_media_url,
+                    duration_sec,
+                ],
+            )
+            .with_context(|| format!("failed to update template for clip {id}"))?;
         if affected == 0 {
             return Err(StorageError::ClipNotFound(id.to_string()).into());
         }
@@ -584,6 +656,24 @@ fn bool_to_int(val: bool) -> i64 {
     }
 }
 
+fn edit_template_to_str(template: EditTemplate) -> &'static str {
+    match template {
+        EditTemplate::JnrSignature => "jnr_signature",
+        EditTemplate::SniperPunch => "sniper_punch",
+        EditTemplate::ClutchImpact => "clutch_impact",
+        EditTemplate::CleanVertical => "clean_vertical",
+    }
+}
+
+fn str_to_edit_template(raw: &str) -> EditTemplate {
+    match raw.trim() {
+        "sniper_punch" => EditTemplate::SniperPunch,
+        "clutch_impact" => EditTemplate::ClutchImpact,
+        "clean_vertical" => EditTemplate::CleanVertical,
+        _ => EditTemplate::JnrSignature,
+    }
+}
+
 fn row_to_clip(row: &Row<'_>) -> rusqlite::Result<Result<ClipRecord>> {
     let tags_json: String = row.get(3)?;
     let kill_streak_i64: Option<i64> = row.get(5)?;
@@ -591,6 +681,9 @@ fn row_to_clip(row: &Row<'_>) -> rusqlite::Result<Result<ClipRecord>> {
     let used_in_short_i64: i64 = row.get(18)?;
     let is_recovered_i64: i64 = row.get(20)?;
     let preserve_audio_i64: i64 = row.get(21)?;
+    let edit_template_raw: String = row
+        .get::<_, Option<String>>(22)?
+        .unwrap_or_else(|| "jnr_signature".to_string());
 
     let parsed = (|| -> Result<ClipRecord> {
         let tags: Vec<PlayTag> =
@@ -620,6 +713,7 @@ fn row_to_clip(row: &Row<'_>) -> rusqlite::Result<Result<ClipRecord>> {
             used_in_montage_id: row.get(19)?,
             is_recovered_from_short: is_recovered_i64 != 0,
             preserve_original_audio: preserve_audio_i64 != 0,
+            edit_template: str_to_edit_template(&edit_template_raw),
         })
     })();
 

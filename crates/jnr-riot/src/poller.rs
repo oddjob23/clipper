@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use jnr_types::{CandidateEvent, PlayTag, RiotLifecycleEvent};
+use jnr_types::{CandidateEvent, OverlaySkinTheme, PlayTag, RiotLifecycleEvent};
 use serde::Deserialize;
 use serde_json::Value;
 use thiserror::Error;
@@ -349,6 +349,8 @@ impl RiotPoller {
                 match_id,
                 active_player_name: active_info.display_name.clone(),
                 champion_name: active_info.champion_name.clone(),
+                skin_id: active_info.skin_id,
+                skin_name: active_info.skin_name.clone(),
             })
             .await?;
         }
@@ -661,6 +663,12 @@ struct ChampionStats {
 struct PlayerEntry {
     #[serde(default)]
     champion_name: String,
+    #[serde(rename = "skinID", default)]
+    skin_id: Option<u32>,
+    #[serde(default)]
+    skin_name: Option<String>,
+    #[serde(default)]
+    raw_skin_name: Option<String>,
     #[serde(default)]
     summoner_name: Option<String>,
     #[serde(default)]
@@ -721,6 +729,8 @@ struct GameData {
 struct ActivePlayerInfo {
     display_name: String,
     champion_name: String,
+    skin_id: Option<u32>,
+    skin_name: Option<String>,
     candidate_names: Vec<String>,
     kills: u32,
     deaths: u32,
@@ -813,6 +823,12 @@ fn resolve_active_player(data: &AllGameData) -> ActivePlayerInfo {
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| "Unknown".to_string());
 
+    let skin_id = matched_player.and_then(|p| p.skin_id.or_else(|| parse_skin_id_from_raw(p.raw_skin_name.as_deref())));
+    let skin_name = matched_player
+        .and_then(|p| p.skin_name.clone())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
     let (kills, deaths, assists) = matched_player
         .map(|p| (p.scores.kills, p.scores.deaths, p.scores.assists))
         .unwrap_or((0, 0, 0));
@@ -828,12 +844,58 @@ fn resolve_active_player(data: &AllGameData) -> ActivePlayerInfo {
     ActivePlayerInfo {
         display_name,
         champion_name,
+        skin_id,
+        skin_name,
         candidate_names,
         kills,
         deaths,
         assists,
         current_hp_pct,
     }
+}
+
+fn parse_skin_id_from_raw(raw_skin_name: Option<&str>) -> Option<u32> {
+    let raw = raw_skin_name?.trim();
+    raw.rsplit('_').next()?.parse::<u32>().ok()
+}
+
+/// Maps Riot Live Client `skinName` / `rawSkinName` / `skinID` to a synced OBS overlay theme.
+/// Supports Jhin DDragon skin indices (`1` High Noon, `2` Blood Moon, `4` PROJECT, `5` Dark Cosmic)
+/// and universal thematic skin keywords across any champion.
+pub fn resolve_overlay_skin_theme(
+    champion_name: &str,
+    skin_id: Option<u32>,
+    skin_name: Option<&str>,
+    raw_skin_name: Option<&str>,
+) -> OverlaySkinTheme {
+    if let Some(name) = skin_name {
+        let lower = name.to_ascii_lowercase();
+        if lower.contains("high noon") {
+            return OverlaySkinTheme::HighNoon;
+        }
+        if lower.contains("dark cosmic") || lower.contains("cosmic") || lower.contains("dark star") {
+            return OverlaySkinTheme::DarkCosmic;
+        }
+        if lower.contains("blood moon") {
+            return OverlaySkinTheme::BloodMoon;
+        }
+        if lower.contains("project") || lower.contains("pulsefire") || lower.contains("cyber") {
+            return OverlaySkinTheme::Project;
+        }
+    }
+
+    let resolved_id = skin_id.or_else(|| parse_skin_id_from_raw(raw_skin_name));
+    if champion_name.eq_ignore_ascii_case("Jhin") {
+        match resolved_id {
+            Some(1) => return OverlaySkinTheme::HighNoon,
+            Some(2) => return OverlaySkinTheme::BloodMoon,
+            Some(4) => return OverlaySkinTheme::Project,
+            Some(5) => return OverlaySkinTheme::DarkCosmic,
+            _ => {}
+        }
+    }
+
+    OverlaySkinTheme::Default
 }
 
 fn matches_active_player(name: &str, active: &ActivePlayerInfo) -> bool {

@@ -53,6 +53,7 @@ async fn full_e2e_jhin_pipeline_montage_and_edited_short_recovery() {
     assert!(cait_clip.tags.contains(&PlayTag::Solo1v1));
     assert!(cait_clip.tags.contains(&PlayTag::ClutchLowHp));
     assert!(cait_clip.min_hp_pct <= 20.0);
+    assert_eq!(cait_clip.edit_template, jnr_types::EditTemplate::ClutchImpact);
     assert!(
         cait_clip
             .pan_keyframes
@@ -61,6 +62,34 @@ async fn full_e2e_jhin_pipeline_montage_and_edited_short_recovery() {
         "expected rightward HP-bar pan keyframe > 0.56, got {:?}",
         cait_clip.pan_keyframes
     );
+
+    // Verify apply_clip_template (CleanVertical) & update_clip_metadata round-trip.
+    let recut = coordinator
+        .apply_clip_template(&cait_clip.id, jnr_types::EditTemplate::CleanVertical)
+        .await
+        .expect("apply CleanVertical template");
+    assert_eq!(recut.edit_template, jnr_types::EditTemplate::CleanVertical);
+    let recut_info = coordinator
+        .sidecar
+        .probe_media(Path::new(recut.rendered_short_path.as_deref().expect("recut path")))
+        .await
+        .expect("probe CleanVertical recut");
+    assert_eq!(recut_info.width, 1080);
+    assert_eq!(recut_info.height, 1920);
+
+    let updated_meta = coordinator
+        .update_clip_metadata(
+            &cait_clip.id,
+            Some("Caitlyn".to_string()),
+            vec![PlayTag::Solo1v1, PlayTag::ClutchLowHp],
+            "14% HP 1v1 Outplay vs Caitlyn".to_string(),
+        )
+        .expect("update_clip_metadata");
+    assert_eq!(updated_meta.suggested_title, "14% HP 1v1 Outplay vs Caitlyn");
+
+    // Verify skin theme switching persists in OverlayState.
+    let themed = coordinator.set_overlay_theme(jnr_types::OverlaySkinTheme::DarkCosmic);
+    assert_eq!(themed.overlay_theme, jnr_types::OverlaySkinTheme::DarkCosmic);
 
     // Verify Curtain Call detection upgraded Ezreal/Thresh clips.
     let curtain_clips: Vec<_> = sim_res
@@ -296,4 +325,85 @@ async fn recreate_real_jnrgames1_youtube_shorts_into_library() {
     assert_eq!(m_info.width, 1080);
     assert_eq!(m_info.height, 1920);
     assert!(m_info.has_audio);
+}
+
+#[tokio::test]
+#[ignore = "enriches ~/Movies/ClipperJhinLibrary with diverse @jnrgames1 play types & High Noon skin demo"]
+async fn seed_diverse_real_jnrgames1_library() {
+    let lib_dir = dirs::video_dir()
+        .expect("video_dir")
+        .join("ClipperJhinLibrary");
+    let coordinator = StudioCoordinator::new(lib_dir, Some(0))
+        .await
+        .expect("open ClipperJhinLibrary coordinator");
+
+    // 1. Clean up any existing "Unknown" enemy labels / titles on earlier recovered Shorts.
+    let existing = coordinator.list_clips(&ClipFilter::default()).expect("list_clips");
+    let mut sniper_idx = 0usize;
+    let part19_targets = [
+        ("Syndra", vec![PlayTag::CurtainCall, PlayTag::Recovered], "Curtain Call Snipe — Drag Pit Combo vs Syndra"),
+        ("Thresh", vec![PlayTag::CurtainCall, PlayTag::Recovered], "Curtain Call Flash Execute vs Thresh"),
+        ("Ashe", vec![PlayTag::CurtainCall, PlayTag::Recovered], "Curtain Call 4th Shot Prediction vs Ashe"),
+        ("Miss Fortune", vec![PlayTag::CurtainCall, PlayTag::Recovered], "Double Snipe Setup — Miss Fortune Execute"),
+        ("Lux", vec![PlayTag::CurtainCall, PlayTag::Recovered], "Final Shot Through Fog — Curtain Call vs Lux"),
+    ];
+    for clip in &existing {
+        if clip.raw_clip_path.contains("rec_324f5bb4") {
+            let _ = coordinator.update_clip_metadata(
+                &clip.id,
+                Some("Caitlyn".to_string()),
+                vec![PlayTag::Solo1v1, PlayTag::ClutchLowHp, PlayTag::Recovered],
+                "Cait WANTED to 1v1?! — Low-HP Bot Duel".to_string(),
+            );
+            let _ = coordinator
+                .apply_clip_template(&clip.id, jnr_types::EditTemplate::ClutchImpact)
+                .await;
+        } else if clip.raw_clip_path.contains("rec_c009c839") {
+            let (enemy, tags, title) = &part19_targets[sniper_idx.min(part19_targets.len() - 1)];
+            sniper_idx += 1;
+            let _ = coordinator.update_clip_metadata(
+                &clip.id,
+                Some((*enemy).to_string()),
+                tags.clone(),
+                (*title).to_string(),
+            );
+        }
+    }
+
+    // 2. Download & recover 2 more diverse real @jnrgames1 Shorts (1v1 outplay vs Ezreal + Clutch chase outplay).
+    for url in [
+        "https://www.youtube.com/shorts/6i454cIe-1Y",
+        "https://www.youtube.com/shorts/gKiPRJmPRf0",
+    ] {
+        let imported = coordinator
+            .import_youtube_short(url, true)
+            .await
+            .unwrap_or_else(|e| panic!("import_youtube_short {url}: {e:#}"));
+        println!("YOUTUBE_IMPORT url={url} batches={}", imported.len());
+    }
+
+    // 3. Run 1 High Noon Jhin simulated match to add native 1v1, <20% HP clutch, Curtain Call, and Multikill examples.
+    let sim = coordinator
+        .run_demo_match_simulation()
+        .await
+        .expect("run High Noon Jhin simulated match");
+    println!("SIM_MATCH id={} clips={}", sim.match_id, sim.clips.len());
+
+    // Ensure at least one clip uses CleanVertical so all 4 EditTemplates exist in DB.
+    if let Some(last) = sim.clips.last() {
+        let _ = coordinator
+            .apply_clip_template(&last.id, jnr_types::EditTemplate::CleanVertical)
+            .await;
+    }
+
+    let final_clips = coordinator.list_clips(&ClipFilter::default()).expect("final list_clips");
+    println!("TOTAL_CLIPS={}", final_clips.len());
+    assert!(final_clips.len() >= 10, "expected >= 10 diverse clips");
+    assert!(
+        final_clips.iter().any(|c| c.tags.contains(&PlayTag::Solo1v1))
+            && final_clips.iter().any(|c| c.tags.contains(&PlayTag::ClutchLowHp))
+            && final_clips.iter().any(|c| c.tags.contains(&PlayTag::Multikill))
+            && final_clips.iter().any(|c| c.tags.contains(&PlayTag::CurtainCall)),
+        "expected diverse play types in library"
+    );
 }

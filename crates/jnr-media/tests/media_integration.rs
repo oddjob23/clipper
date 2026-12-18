@@ -4,7 +4,7 @@ use jnr_media::{
     EditedShortExtractor, FfmpegSidecar, MediaRenderer, RenderShortOptions,
     SyntheticFixtureGenerator, VisionAnalyzer,
 };
-use jnr_types::PlayTag;
+use jnr_types::{EditTemplate, PanKeyframe, PlayTag};
 use tempfile::tempdir;
 
 async fn ffprobe_codecs(sidecar: &FfmpegSidecar, path: &Path) -> (String, String, u32) {
@@ -145,6 +145,7 @@ async fn end_to_end_media_vision_render_montage_and_recovery() {
             music_track_path: Some(theme_wav.clone()),
             game_audio_volume: 0.65,
             music_audio_volume: 0.45,
+            edit_template: EditTemplate::JnrSignature,
         },
     )
     .await
@@ -175,6 +176,7 @@ async fn end_to_end_media_vision_render_montage_and_recovery() {
             music_track_path: None,
             game_audio_volume: 0.65,
             music_audio_volume: 0.45,
+            edit_template: EditTemplate::JnrSignature,
         },
     )
     .await
@@ -292,6 +294,7 @@ async fn end_to_end_media_vision_render_montage_and_recovery() {
             music_track_path: None,
             game_audio_volume: 0.65,
             music_audio_volume: 0.45,
+            edit_template: EditTemplate::JnrSignature,
         },
     )
     .await
@@ -307,4 +310,40 @@ async fn end_to_end_media_vision_render_montage_and_recovery() {
         .await
         .expect("fallback crop bounds");
     assert_eq!((fb_y, fb_h), (240, 1230));
+
+    // 9. Verify ClutchImpact slow-mo finale & CleanVertical full-bleed 9:16 templates.
+    let clutch_out = root.join("template_clutch.mp4");
+    let clutch_dur = MediaRenderer::render_single_short(
+        &sidecar,
+        &duel_slice,
+        &clutch_out,
+        &RenderShortOptions {
+            trim_start_sec: 0.0,
+            trim_end_sec: 4.0,
+            edit_template: EditTemplate::ClutchImpact,
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("render ClutchImpact template");
+    assert!(
+        clutch_dur > 4.0,
+        "expected slow-mo impact finale > 4.0s, got {clutch_dur}"
+    );
+
+    let clean_out = root.join("template_clean_vertical.mp4");
+    let clean_dur = MediaRenderer::render_single_short(
+        &sidecar,
+        &duel_slice,
+        &clean_out,
+        &RenderShortOptions {
+            trim_start_sec: 0.0,
+            trim_end_sec: 3.0,
+            edit_template: EditTemplate::CleanVertical,
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("render CleanVertical template");
+    assert!((clean_dur - 3.0).abs() < 0.5);
 }
