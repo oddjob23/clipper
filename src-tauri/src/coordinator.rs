@@ -418,28 +418,40 @@ impl StudioCoordinator {
         let short_rel = format!("shorts/{clip_id}.mp4");
         let short_path = self.library_dir.join(&short_rel);
 
-        let (music_track_path, preserve_original_audio) = match music_track_id.as_deref() {
-            Some(tid) if tid.trim().is_empty() => (None, true),
-            Some(tid) => {
-                let track = self
-                    .db
-                    .get_music_track(tid.trim())?
-                    .with_context(|| format!("audio track `{tid}` not found"))?;
-                let path = PathBuf::from(&track.file_path);
-                if !path.is_file() {
-                    bail!("audio track file missing on disk: {}", path.display());
+        let (music_track_path, preserve_original_audio, effective_game_vol) =
+            match music_track_id.as_deref() {
+                Some(tid) if tid.trim().is_empty() => (None, true, settings.game_audio_volume),
+                Some(tid) => {
+                    let track = self
+                        .db
+                        .get_music_track(tid.trim())?
+                        .with_context(|| format!("audio track `{tid}` not found"))?;
+                    let path = PathBuf::from(&track.file_path);
+                    if !path.is_file() {
+                        bail!("audio track file missing on disk: {}", path.display());
+                    }
+                    // Muting source audio on recovered Shorts prevents double music stacking.
+                    let game_vol = if clip.is_recovered_from_short {
+                        0.0
+                    } else {
+                        settings.game_audio_volume
+                    };
+                    (Some(path), false, game_vol)
                 }
-                (Some(path), false)
-            }
-            None => {
-                let default_music = if clip.preserve_original_audio && clip.is_recovered_from_short {
-                    None
-                } else {
-                    self.pick_music_path(&clip.tags)?
-                };
-                (default_music, clip.preserve_original_audio)
-            }
-        };
+                None => {
+                    let default_music =
+                        if clip.preserve_original_audio && clip.is_recovered_from_short {
+                            None
+                        } else {
+                            self.pick_music_path(&clip.tags)?
+                        };
+                    (
+                        default_music,
+                        clip.preserve_original_audio,
+                        settings.game_audio_volume,
+                    )
+                }
+            };
 
         let opts = RenderShortOptions {
             trim_start_sec: safe_start,
@@ -449,7 +461,7 @@ impl StudioCoordinator {
             watermark_enabled: settings.watermark_enabled,
             preserve_original_audio,
             music_track_path,
-            game_audio_volume: settings.game_audio_volume,
+            game_audio_volume: effective_game_vol,
             music_audio_volume: settings.music_audio_volume,
             edit_template,
         };

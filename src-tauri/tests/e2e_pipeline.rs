@@ -488,10 +488,10 @@ async fn generate_raw_and_editor_demos() {
     assert!(raw_clip.is_file(), "demo_0_raw_gameplay.mp4 missing");
 
     let track1 = PathBuf::from(
-        "/Users/milos-dev/Movies/ClipperJhinLibrary/music/jnr_track_1_sniper_pt19.mp3",
+        "/Users/milos-dev/Movies/ClipperJhinLibrary/music/jnr_track_5_cait_1v1.mp3",
     );
     let track2 = PathBuf::from(
-        "/Users/milos-dev/Movies/ClipperJhinLibrary/music/jnr_track_2_sniper_pt18.mp3",
+        "/Users/milos-dev/Movies/ClipperJhinLibrary/music/jnr_track_6_chasing_clutch.mp3",
     );
     assert!(track1.is_file() && track2.is_file(), "extracted music tracks missing");
 
@@ -504,8 +504,8 @@ async fn generate_raw_and_editor_demos() {
         &raw_clip,
         &demo1_out,
         &RenderShortOptions {
-            trim_start_sec: 0.4,
-            trim_end_sec: 10.6,
+            trim_start_sec: 0.0,
+            trim_end_sec: 10.8,
             pan_keyframes: vec![
                 PanKeyframe {
                     time_sec: 0.0,
@@ -513,15 +513,15 @@ async fn generate_raw_and_editor_demos() {
                 },
                 PanKeyframe {
                     time_sec: 5.5,
-                    center_x_norm: 0.56,
+                    center_x_norm: 0.5,
                 },
             ],
             is_curtain_call: true,
             watermark_enabled: true,
             preserve_original_audio: false,
             music_track_path: Some(track1),
-            game_audio_volume: 0.35,
-            music_audio_volume: 0.90,
+            game_audio_volume: 0.0,
+            music_audio_volume: 0.92,
             edit_template: EditTemplate::SniperPunch,
         },
     )
@@ -531,7 +531,7 @@ async fn generate_raw_and_editor_demos() {
         .expect("copy demo 1 to exports");
     println!("DEMO_1={:?} dur={:.2}s", demo1_out, dur1);
 
-    // Demo 2: Same Raw clip -> Edited through Studio Editor 3-segment timeline + PNG captions + Track 2
+    // Demo 2: Same Raw clip -> Edited through Studio Editor 3-segment timeline + clean opener title hook + Track 6
     let demo2_out = demos_dir.join("demo_2_studio_editor_short.mp4");
     let raw_src = raw_clip.to_string_lossy().to_string();
     let project = EditorProject {
@@ -541,7 +541,7 @@ async fn generate_raw_and_editor_demos() {
                 id: "seg-1".to_string(),
                 clip_id: "demo-raw-caitlyn".to_string(),
                 source_path: raw_src.clone(),
-                in_sec: 0.4,
+                in_sec: 0.2,
                 out_sec: 3.8,
                 speed: 1.0,
                 fx: EditorSegmentFx::Vignette,
@@ -562,31 +562,22 @@ async fn generate_raw_and_editor_demos() {
                 clip_id: "demo-raw-caitlyn".to_string(),
                 source_path: raw_src,
                 in_sec: 7.4,
-                out_sec: 10.6,
+                out_sec: 10.8,
                 speed: 1.2,
                 fx: EditorSegmentFx::FlashCut,
                 pan_x_norm: 0.5,
             },
         ],
-        captions: vec![
-            EditorCaption {
-                id: "cap-1".to_string(),
-                text: "CAIT WANTED TO 1V1".to_string(),
-                start_sec: 0.5,
-                end_sec: 3.3,
-                position: EditorCaptionPosition::Top,
-            },
-            EditorCaption {
-                id: "cap-2".to_string(),
-                text: "IN CARNAGE I BLOOM".to_string(),
-                start_sec: 4.0,
-                end_sec: 7.8,
-                position: EditorCaptionPosition::Bottom,
-            },
-        ],
-        music_track_id: Some("jnr-track-sniper-pt18".to_string()),
-        music_offset_sec: 2.0,
-        game_audio_volume: 0.3,
+        captions: vec![EditorCaption {
+            id: "cap-1".to_string(),
+            text: "CAIT WANTED TO 1V1".to_string(),
+            start_sec: 0.2,
+            end_sec: 2.2,
+            position: EditorCaptionPosition::Top,
+        }],
+        music_track_id: Some("jnr-track-chasing-clutch".to_string()),
+        music_offset_sec: 0.0,
+        game_audio_volume: 0.0,
         music_audio_volume: 0.92,
         fade_out_music: true,
         aspect_mode: EditorAspectMode::BlurBackdrop,

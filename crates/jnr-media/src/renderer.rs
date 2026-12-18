@@ -323,16 +323,17 @@ impl MediaRenderer {
         }
 
         // Audio graph construction.
-        let fade_dur = 0.7_f64.min(eff_dur * 0.5);
+        let fade_in_dur = 0.20_f64.min(eff_dur * 0.15);
+        let fade_dur = 1.20_f64.min(eff_dur * 0.25);
         let fade_start = (eff_dur - fade_dur).max(0.0);
         let audio_dest = if apply_slowmo { "[araw]" } else { "[aout]" };
         if let Some(m_idx) = music_idx {
             let m_vol = opts.music_audio_volume.max(0.0);
             filter_parts.push(format!(
-                "[{m_idx}:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:{eff_dur:.3},asetpts=PTS-STARTPTS,volume={m_vol:.3},afade=t=out:st={fade_start:.3}:d={fade_dur:.3}[mus]"
+                "[{m_idx}:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:{eff_dur:.3},asetpts=PTS-STARTPTS,volume={m_vol:.3},afade=t=in:st=0:d={fade_in_dur:.3},afade=t=out:st={fade_start:.3}:d={fade_dur:.3}[mus]"
             ));
-            if probe.has_audio {
-                let g_vol = opts.game_audio_volume.max(0.0);
+            let g_vol = opts.game_audio_volume.max(0.0);
+            if probe.has_audio && g_vol > 0.001 {
                 filter_parts.push(format!(
                     "[0:a]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS,volume={g_vol:.3}[gam]"
                 ));
@@ -684,10 +685,10 @@ fn build_piecewise_pan_x_expr(keyframes: &[PanKeyframe], iw: u32, crop_w: u32) -
     expr
 }
 
-/// Generates and caches `"IV • @JNRGAMES1"` RGBA PNG badge in `std::env::temp_dir()`.
+/// Generates and caches `"@JNRGAMES1"` RGBA PNG badge in `std::env::temp_dir()`.
 fn ensure_watermark_badge_png() -> Result<PathBuf> {
     let dir = std::env::temp_dir();
-    let badge_path = dir.join("jnr_watermark_badge_v1.png");
+    let badge_path = dir.join("jnr_watermark_badge_v2.png");
 
     let _guard = BADGE_WRITE_LOCK.lock();
     if badge_path.is_file() {
@@ -706,7 +707,7 @@ fn ensure_watermark_badge_png() -> Result<PathBuf> {
 }
 
 fn render_watermark_badge_image() -> RgbaImage {
-    let text = "IV • @JNRGAMES1";
+    let text = "@JNRGAMES1";
     let chars: Vec<char> = text.chars().collect();
     let scale = 3u32;
     let glyph_w = 5u32 * scale;
@@ -722,7 +723,7 @@ fn render_watermark_badge_image() -> RgbaImage {
     let mut img = RgbaImage::from_pixel(width, height, Rgba([0, 0, 0, 0]));
     let radius = (height as f32) * 0.45;
 
-    // Draw dark translucent pill background with subtle Jhin gold border.
+    // Draw dark translucent pill background with subtle gold border.
     for y in 0..height {
         for x in 0..width {
             let dist = pill_signed_distance(x as f32 + 0.5, y as f32 + 0.5, width as f32, height as f32, radius);
@@ -739,11 +740,8 @@ fn render_watermark_badge_image() -> RgbaImage {
     // Draw crisp 5x7 bitmap glyphs.
     for (idx, ch) in chars.iter().enumerate() {
         let bitmap = glyph_5x7(*ch);
-        let color = if idx < 3 {
-            // "IV " and bullet in Jhin gold
+        let color = if *ch == '@' {
             Rgba([242, 204, 102, 250])
-        } else if *ch == '•' {
-            Rgba([130, 215, 240, 240])
         } else {
             Rgba([244, 247, 252, 245])
         };

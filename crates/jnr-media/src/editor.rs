@@ -430,21 +430,27 @@ impl StudioEditorEngine {
         if let Some(m_idx) = music_idx {
             let m_vol = project.music_audio_volume.max(0.0);
             let total_d = total_timeline_dur.max(0.5);
+            let fade_in = 0.20_f64.min(total_d * 0.15);
             let fade_clause = if project.fade_out_music {
-                let fd = 0.7_f64.min(total_d * 0.5);
+                let fd = 1.20_f64.min(total_d * 0.25);
                 let fst = (total_d - fd).max(0.0);
-                format!(",afade=t=out:st={fst:.3}:d={fd:.3}")
+                format!(",afade=t=in:st=0:d={fade_in:.3},afade=t=out:st={fst:.3}:d={fd:.3}")
             } else {
-                String::new()
+                format!(",afade=t=in:st=0:d={fade_in:.3}")
             };
             filter_parts.push(format!(
                 "[{m_idx}:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:{total_d:.3},asetpts=PTS-STARTPTS,volume={m_vol:.3}{fade_clause}[mus]"
             ));
-            filter_parts.push(format!("[acat]volume={g_vol:.3}[gam]"));
-            filter_parts.push(
-                "[gam][mus]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]"
-                    .to_string(),
-            );
+            if g_vol > 0.001 {
+                filter_parts.push(format!("[acat]volume={g_vol:.3}[gam]"));
+                filter_parts.push(
+                    "[gam][mus]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]"
+                        .to_string(),
+                );
+            } else {
+                filter_parts.push("[acat]anullsink".to_string());
+                filter_parts.push("[mus]anull[aout]".to_string());
+            }
         } else {
             filter_parts.push(format!("[acat]volume={g_vol:.3}[aout]"));
         }
