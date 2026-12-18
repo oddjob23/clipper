@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
+  Camera,
   Cpu,
   Download,
   Eye,
@@ -25,6 +26,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  exportClipCover,
   formatClipHeading,
   getAudioWaveform,
   prepareEditorProxy,
@@ -183,6 +185,7 @@ export function StudioEditorView({
   const [timelineZoom, setTimelineZoom] = useState<1 | 2>(1);
 
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isExportingCover, setIsExportingCover] = useState(false);
   const [playheadSec, setPlayheadSec] = useState(0);
 
   const [proxyCache, setProxyCache] = useState<
@@ -871,6 +874,67 @@ export function StudioEditorView({
     [musicTracks, project.music_track_id]
   );
 
+  const handleExportCover = useCallback(async () => {
+    if (!stageSegment || !stageSegmentLayout) {
+      onNotify("Add or select a timeline clip before saving a cover.");
+      return;
+    }
+    setIsExportingCover(true);
+    try {
+      const localOffset = Math.max(0, playheadSec - stageSegmentLayout.timelineStart);
+      const frameTimeSec = Math.min(
+        stageSegment.out_sec,
+        Math.max(0, stageSegment.in_sec + localOffset * stageSegment.speed)
+      );
+      const res = await exportClipCover(
+        stageSegment.clip_id,
+        Number(frameTimeSec.toFixed(2)),
+        "short_9x16"
+      );
+      onNotify(
+        `Saved ${res.width}×${res.height} cover PNG at ${formatSeconds(
+          res.time_sec
+        )} → ${res.output_path}`
+      );
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : "Failed to save cover PNG."
+      );
+    } finally {
+      setIsExportingCover(false);
+    }
+  }, [stageSegment, stageSegmentLayout, playheadSec, onNotify]);
+
+  const handleSnapBeatDropToPlayhead = useCallback(() => {
+    if (!selectedMusicTrack) {
+      onNotify("Pick a music track on A1 before snapping a beat drop.");
+      return;
+    }
+    const maxOffset = Math.max(1, selectedMusicTrack.duration_sec - 2);
+    const dropSec = selectedMusicTrack.beat_drop_offset_sec;
+    const targetOffset = Math.max(
+      0,
+      Math.min(maxOffset, Number((dropSec - playheadSec).toFixed(1)))
+    );
+    commitProject((prev) => ({
+      ...prev,
+      music_offset_sec: targetOffset,
+    }));
+    if (playheadSec > dropSec) {
+      onNotify(
+        `Offset set to 0.0s (track drop at ${formatSeconds(
+          dropSec
+        )} is earlier than ${formatSeconds(playheadSec)}).`
+      );
+    } else {
+      onNotify(
+        `Snapped ${selectedMusicTrack.name} beat drop (${formatSeconds(
+          dropSec
+        )}) to ${formatSeconds(playheadSec)}.`
+      );
+    }
+  }, [selectedMusicTrack, playheadSec, commitProject, onNotify]);
+
   const activeWaveform = project.music_track_id
     ? waveformCache[project.music_track_id] ?? null
     : null;
@@ -1114,14 +1178,14 @@ export function StudioEditorView({
               type="button"
               aria-pressed={showYtSafeZone}
               onClick={() => setShowYtSafeZone((prev) => !prev)}
-              className={`inline-flex min-h-8 items-center gap-1.5 rounded-md border px-2.5 py-1 text-[12px] font-medium transition-colors active:scale-[0.96] ${
+              className={`inline-flex min-h-8 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-md border px-2.5 py-1 text-[12px] font-medium transition-colors active:scale-[0.96] ${
                 showYtSafeZone
                   ? "border-hairline-strong bg-surface-2 text-ink"
                   : "border-hairline bg-canvas text-ink-subtle hover:text-ink-muted"
               }`}
             >
-              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>YT Safe Zone</span>
+              <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>YT UI Guide</span>
             </button>
           </div>
 
@@ -1340,12 +1404,34 @@ export function StudioEditorView({
                 </button>
               </div>
 
-              <span className="tabular-nums font-mono text-[12px] text-ink-muted">
-                <strong className="font-medium text-ink">
-                  {formatSeconds(playheadSec)}
-                </strong>{" "}
-                / {formatSeconds(totalDuration)}
-              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportCover}
+                  disabled={!stageSegment || isExportingCover}
+                  className="button-secondary min-h-8 shrink-0 whitespace-nowrap px-2.5 py-1 text-[11px] disabled:opacity-45"
+                >
+                  {isExportingCover ? (
+                    <Loader2
+                      className="h-3.5 w-3.5 shrink-0 animate-spin"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Camera
+                      className="h-3.5 w-3.5 shrink-0 text-ink-subtle"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span>Save Cover</span>
+                </button>
+
+                <span className="tabular-nums shrink-0 whitespace-nowrap font-mono text-[12px] text-ink-muted">
+                  <strong className="font-medium text-ink">
+                    {formatSeconds(playheadSec)}
+                  </strong>{" "}
+                  / {formatSeconds(totalDuration)}
+                </span>
+              </div>
             </div>
 
             <input
@@ -1685,9 +1771,23 @@ export function StudioEditorView({
                   >
                     Music Start Offset
                   </label>
-                  <span className="tabular-nums font-mono text-ink">
-                    {formatSeconds(project.music_offset_sec)}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSnapBeatDropToPlayhead}
+                      disabled={!selectedMusicTrack}
+                      className="inline-flex min-h-7 shrink-0 whitespace-nowrap items-center gap-1 rounded-md border border-hairline bg-surface-1 px-2 py-0.5 text-[11px] font-medium text-ink-muted transition-colors hover:border-hairline-strong hover:text-ink disabled:opacity-40"
+                    >
+                      <Sparkles
+                        className="h-3 w-3 shrink-0 text-primary"
+                        aria-hidden="true"
+                      />
+                      <span>Snap Drop</span>
+                    </button>
+                    <span className="tabular-nums font-mono text-ink">
+                      {formatSeconds(project.music_offset_sec)}
+                    </span>
+                  </div>
                 </div>
                 <input
                   id="editor-music-offset"

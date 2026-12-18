@@ -12,10 +12,10 @@ use jnr_obs::{MockObsConfig, MockObsServer, ObsController};
 use jnr_riot::{resolve_overlay_skin_theme, RiotPoller, RiotSimulator};
 use jnr_storage::{new_overlay_alert, OverlayServer, OverlayServerHandle, StorageDb};
 use jnr_types::{
-    AppSettings, AudioWaveformPeaks, CandidateEvent, ClipFilter, ClipRecord, DashboardState,
-    DemoSimResult, EditTemplate, EditorExportResult, EditorProject, MontageRecord, MontageRequest,
-    MusicTrack, ObsStatus, OverlaySkinTheme, OverlayState, OverlayTransition, PlayTag,
-    ProxyMediaResult, RecoveredShortImportResult, RiotLifecycleEvent,
+    AppSettings, AudioWaveformPeaks, CandidateEvent, ClipFilter, ClipRecord, CoverExportResult,
+    DashboardState, DemoSimResult, EditTemplate, EditorExportResult, EditorProject, MontageRecord,
+    MontageRequest, MusicTrack, ObsStatus, OverlayInstantReplay, OverlaySkinTheme, OverlayState,
+    OverlayTransition, PlayTag, ProxyMediaResult, RecoveredShortImportResult, RiotLifecycleEvent,
 };
 use parking_lot::Mutex;
 use tokio::sync::mpsc;
@@ -351,6 +351,8 @@ impl StudioCoordinator {
             },
             game_audio_volume: settings.game_audio_volume,
             music_audio_volume: settings.music_audio_volume,
+            music_offset_sec: 0.0,
+            audio_stream_index: settings.game_audio_track_index,
             edit_template: clip.edit_template,
         };
 
@@ -385,6 +387,7 @@ impl StudioCoordinator {
         music_track_id: Option<String>,
         trim_start_sec: Option<f64>,
         trim_end_sec: Option<f64>,
+        music_offset_sec: Option<f64>,
     ) -> Result<ClipRecord> {
         let clip = self
             .db
@@ -463,6 +466,8 @@ impl StudioCoordinator {
             music_track_path,
             game_audio_volume: effective_game_vol,
             music_audio_volume: settings.music_audio_volume,
+            music_offset_sec: music_offset_sec.filter(|v| v.is_finite()).unwrap_or(0.0).max(0.0),
+            audio_stream_index: settings.game_audio_track_index,
             edit_template,
         };
 
@@ -584,6 +589,8 @@ impl StudioCoordinator {
                     music_track_path: None,
                     game_audio_volume: 1.0,
                     music_audio_volume: 0.0,
+                    music_offset_sec: 0.0,
+                    audio_stream_index: None,
                     edit_template: if seg.is_curtain_call {
                         EditTemplate::SniperPunch
                     } else {
@@ -1383,6 +1390,12 @@ impl StudioCoordinator {
         if project.segments.is_empty() {
             bail!("add at least one clip segment to export from Studio Editor");
         }
+        let mut project = project;
+        if project.audio_stream_index.is_none() {
+            if let Ok(settings) = self.db.get_settings() {
+                project.audio_stream_index = settings.game_audio_track_index;
+            }
+        }
         let stem = MediaRenderer::unique_output_stem("editor_short");
         let out_rel = format!("exports/{stem}.mp4");
         let out_path = self.library_dir.join(&out_rel);
@@ -1418,6 +1431,113 @@ impl StudioCoordinator {
             height: probed.height,
             title: project.title,
         })
+    }
+
+    /// Exports a crisp thumbnail / cover PNG from the clip at `time_sec` (`"short_9x16"` or `"stream_16x9"`).
+    pub async fn export_clip_cover(
+        &self,
+        clip_id: &str,
+        time_sec: f64,
+        aspect: &str,
+    ) -> Result<CoverExportResult> {
+        let clip = self
+            .db
+            .get_clip(clip_id)?
+            .with_context(|| format!("clip {clip_id} not found"))?;
+        let settings = self.db.get_settings()?;
+        let source_path = if aspect != "stream_16x9" {
+            clip.rendered_short_path
+                .as_deref()
+                .map(PathBuf::from)
+                .filter(|p| p.is_file())
+                .unwrap_or_else(|| PathBuf::from(&clip.raw_clip_path))
+        } else {
+            let raw = PathBuf::from(&clip.raw_clip_path);
+            if raw.is_file() {
+                raw
+            } else {
+                clip.rendered_short_path
+                    .as_deref()
+                    .map(PathBuf::from)
+                    .filter(|p| p.is_file())
+                    .unwrap_or(raw)
+            }
+        };
+
+        let cover_rel = format!("covers/cover_{clip_id}_{}.png", unix_ms());
+        let cover_path = self.library_dir.join(&cover_rel);
+        let (width, height) = MediaRenderer::export_cover_frame(
+            &self.sidecar,
+            &source_path,
+            time_sec,
+            aspect,
+            settings.watermark_enabled,
+            &cover_path,
+        )
+        .await?;
+
+        Ok(CoverExportResult {
+            output_path: cover_path.to_string_lossy().to_string(),
+            media_url: self.overlay.media_url_for(&cover_rel),
+            width,
+            height,
+            aspect: aspect.to_string(),
+            time_sec: time_sec.max(0.0),
+        })
+    }
+
+    /// Triggers an on-stream Picture-in-Picture Instant Replay inside `/overlay`.
+    pub fn trigger_instant_replay(&self, clip_id: Option<String>) -> Result<OverlayState> {
+        let base_url = self.overlay.base_url();
+        let clip = if let Some(id) = clip_id.filter(|s| !s.trim().is_empty()) {
+            self.db
+                .get_clip(id.trim())?
+                .with_context(|| format!("clip `{id}` not found"))?
+        } else {
+            self.db
+                .list_clips(&ClipFilter::default())?
+                .into_iter()
+                .find(|c| c.rendered_media_url.is_some() || c.raw_media_url.is_some())
+                .context("no playable highlight clip available for instant replay")?
+        };
+        let clip = rebase_clip_urls(&base_url, clip);
+        let video_url = clip
+            .rendered_media_url
+            .clone()
+            .or_else(|| clip.raw_media_url.clone())
+            .with_context(|| format!("clip `{}` has no playable media URL", clip.id))?;
+        let headline = clip
+            .enemy_champion
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .map(|c| format!("vs {c}"))
+            .unwrap_or_else(|| "Highlight Replay".to_string());
+        let subline = clip.suggested_title.clone();
+        let duration_sec = (clip.trim_end_sec - clip.trim_start_sec)
+            .max(clip.duration_sec)
+            .clamp(3.0, 30.0);
+
+        self.overlay.update_state(|st| {
+            st.instant_replay = Some(OverlayInstantReplay {
+                id: Uuid::new_v4().to_string(),
+                clip_id: clip.id,
+                video_url,
+                headline,
+                subline,
+                duration_sec,
+            });
+        });
+        self.emit_overlay_and_dashboard();
+        Ok(self.overlay.current_state())
+    }
+
+    /// Dismisses any active on-stream Instant Replay PiP card immediately.
+    pub fn dismiss_instant_replay(&self) -> OverlayState {
+        self.overlay.update_state(|st| {
+            st.instant_replay = None;
+        });
+        self.emit_overlay_and_dashboard();
+        self.overlay.current_state()
     }
 
     pub async fn run_demo_match_simulation(&self) -> Result<DemoSimResult> {
@@ -1780,6 +1900,8 @@ impl StudioCoordinator {
                 music_track_path: music_path,
                 game_audio_volume: settings.game_audio_volume,
                 music_audio_volume: settings.music_audio_volume,
+                music_offset_sec: 0.0,
+                audio_stream_index: settings.game_audio_track_index,
                 edit_template,
             };
 
@@ -2073,6 +2195,7 @@ fn ensure_library_dirs(root: &Path) -> Result<()> {
         "youtube_imports",
         "proxies",
         "exports",
+        "covers",
         "music",
         "flights",
         "fixtures",

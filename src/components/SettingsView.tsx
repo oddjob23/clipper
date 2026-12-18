@@ -137,6 +137,38 @@ export function SettingsView({
               className="linear-range mt-1"
             />
           </div>
+
+          <div className="border-t border-hairline pt-3">
+            <label
+              htmlFor="obs-audio-track-select"
+              className="block text-[12px] font-medium text-ink-muted"
+            >
+              OBS Game Audio Track
+            </label>
+            <select
+              id="obs-audio-track-select"
+              value={draft.game_audio_track_index ?? ""}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setDraft((prev) => ({
+                  ...prev,
+                  game_audio_track_index: raw === "" ? null : Number(raw),
+                }));
+              }}
+              className="text-input mt-1.5 text-[12px]"
+            >
+              <option value="">Track 1 — Default / All Audio</option>
+              <option value="1">
+                Track 2 — Clean Game Audio Only (Zero Discord / Music Bleed)
+              </option>
+              <option value="2">Track 3 — Aux Audio</option>
+              <option value="3">Track 4 — Extra Audio</option>
+            </select>
+            <p className="mt-1 text-[11px] text-ink-subtle">
+              Matches multi-track OBS recordings so Shorts pull pure League SFX
+              with zero Discord or Spotify bleed.
+            </p>
+          </div>
         </div>
 
         {/* Watermark Toggle */}

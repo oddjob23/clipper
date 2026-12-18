@@ -312,6 +312,8 @@ async fn overlay_server_html_state_websocket_and_media_byte_range() {
     assert!(html.contains("/overlay-assets/minimap-shield.png"));
     assert!(html.contains("id=\"hud-emblem-img\""));
     assert!(html.contains("id=\"minimap-bg\""));
+    assert!(html.contains("id=\"instant-replay\""));
+    assert!(html.contains("id=\"instant-replay-video\""));
     assert!(html.contains("[data-theme=\"high_noon\"]"));
     assert!(html.contains("[data-theme=\"dark_cosmic\"]"));
     assert!(html.contains("[data-theme=\"blood_moon\"]"));

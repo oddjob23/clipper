@@ -515,6 +515,108 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
       display: block;
     }
 
+    /* 6. On-Stream Instant Replay Bottom-Left PiP Card */
+    .instant-replay {
+      position: absolute;
+      left: 28px;
+      bottom: 28px;
+      width: 214px;
+      display: flex;
+      flex-direction: column;
+      border-radius: 14px;
+      overflow: hidden;
+      background: rgba(8, 11, 20, 0.92);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(99, 102, 241, 0.48);
+      box-shadow:
+        0 22px 46px rgba(0, 0, 0, 0.85),
+        0 0 28px rgba(99, 102, 241, 0.28),
+        inset 0 1px 0 rgba(255, 255, 255, 0.12);
+      opacity: 0;
+      transform: translateY(20px) scale(0.95);
+      pointer-events: none;
+      transition:
+        opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+        transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform, opacity;
+      z-index: 25;
+    }
+
+    .instant-replay.visible {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+
+    .replay-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 8px 11px;
+      background: linear-gradient(90deg, rgba(99, 102, 241, 0.32), rgba(10, 14, 26, 0.96));
+      border-bottom: 1px solid rgba(148, 163, 255, 0.26);
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #f8fafc;
+    }
+
+    .replay-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .replay-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: #22d3ee;
+      box-shadow: 0 0 10px #22d3ee;
+      animation: recPulse 1.1s ease-in-out infinite;
+    }
+
+    .replay-frame {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 9 / 16;
+      background: #04060c;
+      overflow: hidden;
+    }
+
+    .replay-frame video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .replay-footer {
+      padding: 8px 11px;
+      background: rgba(6, 9, 18, 0.96);
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .replay-headline {
+      font-size: 11px;
+      font-weight: 700;
+      color: #f8fafc;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .replay-subline {
+      margin-top: 2px;
+      font-size: 10px;
+      color: #94a3b8;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
     .reel-footer {
       padding: 7px 12px;
       font-size: 11px;
@@ -1428,7 +1530,25 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
       </div>
     </div>
 
-    <!-- 5. Full-Screen Skin-Styled Scene-Cut Curtain Stinger -->
+    <!-- 5. Bottom-Left On-Stream Instant Replay PiP -->
+    <div class="instant-replay" id="instant-replay" aria-live="polite">
+      <div class="replay-header">
+        <span class="replay-badge">
+          <span class="replay-dot"></span>
+          <span>INSTANT REPLAY</span>
+        </span>
+        <span>@jnrgames1</span>
+      </div>
+      <div class="replay-frame">
+        <video id="instant-replay-video" autoplay muted playsinline></video>
+      </div>
+      <div class="replay-footer">
+        <div class="replay-headline" id="replay-headline">Highlight Replay</div>
+        <div class="replay-subline" id="replay-subline">Clipper Instant Replay</div>
+      </div>
+    </div>
+
+    <!-- 6. Full-Screen Skin-Styled Scene-Cut Curtain Stinger -->
     <div id="scene-stinger" aria-hidden="true">
       <div class="stinger-blade stinger-left"></div>
       <div class="stinger-blade stinger-right"></div>
@@ -1458,6 +1578,10 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
       const stingerEmblemImg = document.getElementById("stinger-emblem-img");
       const stingerHeadline = document.getElementById("stinger-headline");
       const stingerSubline = document.getElementById("stinger-subline");
+      const instantReplayCard = document.getElementById("instant-replay");
+      const instantReplayVideo = document.getElementById("instant-replay-video");
+      const replayHeadline = document.getElementById("replay-headline");
+      const replaySubline = document.getElementById("replay-subline");
 
       const KNOWN_THEMES = {
         high_noon: true,
@@ -1474,9 +1598,47 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
       let alertTimer = null;
       let lastTransitionId = null;
       let stingerTimer = null;
+      let lastReplayId = null;
+      let replayTimer = null;
       let currentUrls = [];
       let currentIndex = 0;
       let reelActive = false;
+
+      function hideInstantReplay() {
+        if (!instantReplayCard) return;
+        instantReplayCard.classList.remove("visible");
+        if (replayTimer) {
+          clearTimeout(replayTimer);
+          replayTimer = null;
+        }
+        setTimeout(function () {
+          if (instantReplayCard && !instantReplayCard.classList.contains("visible") && instantReplayVideo) {
+            instantReplayVideo.pause();
+            instantReplayVideo.removeAttribute("src");
+            instantReplayVideo.load();
+          }
+        }, 380);
+      }
+
+      if (instantReplayVideo) {
+        instantReplayVideo.addEventListener("ended", hideInstantReplay);
+      }
+
+      function showInstantReplay(replay) {
+        if (!instantReplayCard || !instantReplayVideo || !replay || !replay.video_url) return;
+        if (replayHeadline) replayHeadline.textContent = replay.headline || "Highlight Replay";
+        if (replaySubline) replaySubline.textContent = replay.subline || "Instant Replay";
+        instantReplayVideo.src = replay.video_url;
+        instantReplayVideo.currentTime = 0;
+        instantReplayCard.classList.add("visible");
+        const p = instantReplayVideo.play();
+        if (p && typeof p.catch === "function") {
+          p.catch(function () {});
+        }
+        if (replayTimer) clearTimeout(replayTimer);
+        const maxWaitMs = Math.max(4000, (Number(replay.duration_sec || 10) + 2) * 1000);
+        replayTimer = setTimeout(hideInstantReplay, maxWaitMs);
+      }
 
       function escapeHtml(str) {
         return String(str)
@@ -1661,6 +1823,16 @@ pub const OVERLAY_HTML: &str = r##"<!DOCTYPE html>
         ) {
           lastTransitionId = state.transition_stinger.id;
           triggerStinger(state.transition_stinger, theme);
+        }
+
+        if (state.instant_replay && state.instant_replay.id) {
+          if (state.instant_replay.id !== lastReplayId) {
+            lastReplayId = state.instant_replay.id;
+            showInstantReplay(state.instant_replay);
+          }
+        } else if (lastReplayId !== null) {
+          lastReplayId = null;
+          hideInstantReplay();
         }
       }
 

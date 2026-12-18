@@ -389,14 +389,18 @@ impl StudioEditorEngine {
             let a_label = format!("a{i}");
             let eff_seg_dur = (*slice_dur / *speed).max(0.1);
             if info.has_audio {
+                let a_idx = project
+                    .audio_stream_index
+                    .filter(|&idx| (idx as usize) < info.audio_stream_count)
+                    .unwrap_or(0);
                 let tempo = build_atempo_chain(*speed);
                 if tempo.is_empty() {
                     filter_parts.push(format!(
-                        "[{i}:a]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[{a_label}]"
+                        "[{i}:a:{a_idx}]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[{a_label}]"
                     ));
                 } else {
                     filter_parts.push(format!(
-                        "[{i}:a]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS,{tempo}[{a_label}]"
+                        "[{i}:a:{a_idx}]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS,{tempo}[{a_label}]"
                     ));
                 }
             } else {

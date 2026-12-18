@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use coordinator::StudioCoordinator;
 use jnr_types::{
-    AppSettings, AudioWaveformPeaks, ClipFilter, ClipRecord, DashboardState, DemoSimResult,
-    EditTemplate, EditorExportResult, EditorProject, MontageRecord, MontageRequest, MusicTrack,
-    ObsStatus, OverlaySkinTheme, OverlayState, PlayTag, ProxyMediaResult,
+    AppSettings, AudioWaveformPeaks, ClipFilter, ClipRecord, CoverExportResult, DashboardState,
+    DemoSimResult, EditTemplate, EditorExportResult, EditorProject, MontageRecord, MontageRequest,
+    MusicTrack, ObsStatus, OverlaySkinTheme, OverlayState, PlayTag, ProxyMediaResult,
     RecoveredShortImportResult,
 };
 use tauri::State;
@@ -180,6 +180,7 @@ async fn apply_clip_template(
     music_track_id: Option<String>,
     trim_start_sec: Option<f64>,
     trim_end_sec: Option<f64>,
+    music_offset_sec: Option<f64>,
 ) -> Result<ClipRecord, String> {
     state
         .coordinator
@@ -189,6 +190,7 @@ async fn apply_clip_template(
             music_track_id,
             trim_start_sec,
             trim_end_sec,
+            music_offset_sec,
         )
         .await
         .map_err(to_cmd_err)
@@ -264,6 +266,36 @@ async fn render_editor_project(
         .render_editor_project(project)
         .await
         .map_err(to_cmd_err)
+}
+
+#[tauri::command]
+async fn export_clip_cover(
+    state: State<'_, AppState>,
+    clip_id: String,
+    time_sec: f64,
+    aspect: String,
+) -> Result<CoverExportResult, String> {
+    state
+        .coordinator
+        .export_clip_cover(&clip_id, time_sec, &aspect)
+        .await
+        .map_err(to_cmd_err)
+}
+
+#[tauri::command]
+fn trigger_instant_replay(
+    state: State<'_, AppState>,
+    clip_id: Option<String>,
+) -> Result<OverlayState, String> {
+    state
+        .coordinator
+        .trigger_instant_replay(clip_id)
+        .map_err(to_cmd_err)
+}
+
+#[tauri::command]
+fn dismiss_instant_replay(state: State<'_, AppState>) -> OverlayState {
+    state.coordinator.dismiss_instant_replay()
 }
 
 #[tauri::command]
@@ -373,6 +405,9 @@ pub fn run() {
             prepare_editor_proxy,
             get_audio_waveform,
             render_editor_project,
+            export_clip_cover,
+            trigger_instant_replay,
+            dismiss_instant_replay,
             run_demo_match_simulation,
             replay_flight_recording,
         ])
