@@ -231,13 +231,13 @@ async fn end_to_end_media_vision_render_montage_and_recovery() {
     .expect("recover clips from montage");
 
     assert!(
-        batch.crop_y >= 260 && batch.crop_y <= 400,
-        "expected detected crop_y to strip top blur band (~346), got {}",
+        batch.crop_y >= 400 && batch.crop_y <= 560,
+        "expected detected crop_y to strip top blur band (~490) for widened JnrSignature, got {}",
         batch.crop_y
     );
     assert!(
-        batch.crop_h >= 1150 && batch.crop_h <= 1320,
-        "expected detected sharp center crop_h (~1228), got {}",
+        batch.crop_h >= 840 && batch.crop_h <= 1040,
+        "expected detected sharp center crop_h (~940) for widened JnrSignature, got {}",
         batch.crop_h
     );
     assert_eq!(
@@ -512,4 +512,62 @@ async fn end_to_end_media_vision_render_montage_and_recovery() {
     let fb_info = sidecar.probe_media(&full_bleed_out).await.expect("probe FullBleed FX output");
     assert_eq!(fb_info.width, 1080, "FullBleed ShakeImpact/ZoomPunch width must be 1080");
     assert_eq!(fb_info.height, 1920, "FullBleed ShakeImpact/ZoomPunch height must be 1920");
+
+    // 13. Issue #1 checks: WideStage renders exact 1080x1920 and SniperPunch honors enemy pan keyframes.
+    let wide_out = root.join("short_wide_stage.mp4");
+    MediaRenderer::render_single_short(
+        &sidecar,
+        &duel_slice,
+        &wide_out,
+        &RenderShortOptions {
+            trim_start_sec: 0.0,
+            trim_end_sec: 2.0,
+            pan_keyframes: Vec::new(),
+            is_curtain_call: true,
+            watermark_enabled: false,
+            preserve_original_audio: false,
+            music_track_path: None,
+            game_audio_volume: 1.0,
+            music_audio_volume: 0.0,
+            edit_template: EditTemplate::WideStage,
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("render WideStage short");
+    let wide_info = sidecar.probe_media(&wide_out).await.expect("probe WideStage short");
+    assert_eq!((wide_info.width, wide_info.height), (1080, 1920));
+
+    let sniper_out = root.join("short_sniper_panned.mp4");
+    MediaRenderer::render_single_short(
+        &sidecar,
+        &duel_slice,
+        &sniper_out,
+        &RenderShortOptions {
+            trim_start_sec: 0.0,
+            trim_end_sec: 2.0,
+            pan_keyframes: vec![
+                jnr_types::PanKeyframe {
+                    time_sec: 0.0,
+                    center_x_norm: 0.5,
+                },
+                jnr_types::PanKeyframe {
+                    time_sec: 2.0,
+                    center_x_norm: 0.8,
+                },
+            ],
+            is_curtain_call: true,
+            watermark_enabled: false,
+            preserve_original_audio: false,
+            music_track_path: None,
+            game_audio_volume: 1.0,
+            music_audio_volume: 0.0,
+            edit_template: EditTemplate::SniperPunch,
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("render SniperPunch with pan keyframes");
+    let sniper_info = sidecar.probe_media(&sniper_out).await.expect("probe SniperPunch");
+    assert_eq!((sniper_info.width, sniper_info.height), (1080, 1920));
 }

@@ -746,6 +746,7 @@ fn bool_to_int(val: bool) -> i64 {
 fn edit_template_to_str(template: EditTemplate) -> &'static str {
     match template {
         EditTemplate::JnrSignature => "jnr_signature",
+        EditTemplate::WideStage => "wide_stage",
         EditTemplate::SniperPunch => "sniper_punch",
         EditTemplate::ClutchImpact => "clutch_impact",
         EditTemplate::CleanVertical => "clean_vertical",
@@ -754,6 +755,7 @@ fn edit_template_to_str(template: EditTemplate) -> &'static str {
 
 fn str_to_edit_template(raw: &str) -> EditTemplate {
     match raw.trim() {
+        "wide_stage" => EditTemplate::WideStage,
         "sniper_punch" => EditTemplate::SniperPunch,
         "clutch_impact" => EditTemplate::ClutchImpact,
         "clean_vertical" => EditTemplate::CleanVertical,

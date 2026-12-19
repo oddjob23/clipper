@@ -388,3 +388,42 @@ async fn scene_listing_program_switching_and_transition_controls() {
 
     server.shutdown();
 }
+
+#[tokio::test]
+async fn start_or_adopt_match_recording_adopts_active_manual_recording() {
+    let server = MockObsServer::start(MockObsConfig::default())
+        .await
+        .expect("start mock OBS server");
+    let controller = ObsController::connect("127.0.0.1", server.port(), None)
+        .await
+        .expect("connect");
+
+    // Pre-start a manual OBS recording first.
+    controller
+        .start_match_recording(false, None)
+        .await
+        .expect("manual start");
+    let before_starts = server
+        .recorded_commands()
+        .iter()
+        .filter(|c| c.request_type == "StartRecord")
+        .count();
+    assert_eq!(before_starts, 1);
+
+    // Calling start_or_adopt_match_recording must adopt instead of sending a second StartRecord.
+    let outcome = controller
+        .start_or_adopt_match_recording(false, None)
+        .await
+        .expect("adopt active recording");
+    assert!(outcome.adopted_existing);
+    assert!(outcome.initial_offset_sec > 0.0);
+
+    let after_starts = server
+        .recorded_commands()
+        .iter()
+        .filter(|c| c.request_type == "StartRecord")
+        .count();
+    assert_eq!(after_starts, 1, "must not issue a duplicate StartRecord when adopting");
+
+    server.shutdown();
+}

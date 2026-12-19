@@ -52,12 +52,17 @@ export const EDIT_TEMPLATE_OPTIONS: readonly EditTemplateOption[] = [
   {
     value: "jnr_signature",
     label: "JNR Signature",
-    description: "Tall 75% HUD crop + dynamic pan",
+    description: "Wide combat crop + dynamic tracking",
+  },
+  {
+    value: "wide_stage",
+    label: "Wide 16:9 Stage",
+    description: "Full battlefield over blur — never crops long-range kills",
   },
   {
     value: "sniper_punch",
     label: "Curtain Call Punch",
-    description: "Tight sniper crop + vignette grade",
+    description: "Focused sniper framing + vignette grade",
   },
   {
     value: "clutch_impact",

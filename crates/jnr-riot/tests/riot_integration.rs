@@ -358,7 +358,8 @@ async fn objective_steal_and_offline_match_end_from_flight_log() {
         .expect("start steal replay");
     let (tx, mut rx) = mpsc::channel::<RiotLifecycleEvent>(64);
     let poller = RiotPoller::new(sim.base_url(), Duration::from_millis(20), tx, None)
-        .expect("create poller");
+        .expect("create poller")
+        .with_offline_timeout(Duration::from_millis(250));
     let poller_handle = poller.spawn();
 
     let mut saw_steal = false;
@@ -503,4 +504,156 @@ fn generates_youtube_stream_chapters_with_vod_offset() {
     }
 
     let _ = std::fs::remove_dir_all(&temp_dir);
+}
+
+#[test]
+fn compact_flight_payload_strips_large_static_fields() {
+    let raw = json!({
+        "activePlayer": {
+            "abilities": { "Q": { "displayName": "Dancing Grenade" } },
+            "fullRunes": { "keystone": { "id": 8021 } },
+            "championStats": {
+                "currentHealth": 420.0,
+                "maxHealth": 980.0,
+                "attackDamage": 180.0,
+                "armor": 55.0
+            },
+            "riotId": "JNR#EUW",
+            "summonerName": "JNR#EUW"
+        },
+        "allPlayers": [
+            {
+                "championName": "Jhin",
+                "skinID": 1,
+                "skinName": "High Noon Jhin",
+                "items": [{ "itemID": 6676 }],
+                "runes": { "primaryRuneTree": {} },
+                "scores": { "kills": 4, "deaths": 0, "assists": 2, "creepScore": 120 }
+            }
+        ],
+        "events": {
+            "Events": [{ "EventID": 0, "EventName": "GameStart", "EventTime": 0.0 }]
+        },
+        "gameData": { "gameTime": 12.5, "mapName": "Map11" }
+    });
+
+    let compact = jnr_riot::compact_flight_payload(&raw);
+    assert!(compact["activePlayer"].get("abilities").is_none());
+    assert!(compact["activePlayer"].get("fullRunes").is_none());
+    assert!(compact["activePlayer"]["championStats"].get("attackDamage").is_none());
+    assert_eq!(compact["activePlayer"]["championStats"]["currentHealth"], json!(420.0));
+    assert!(compact["allPlayers"][0].get("items").is_none());
+    assert_eq!(compact["allPlayers"][0]["skinName"], json!("High Noon Jhin"));
+    assert_eq!(compact["allPlayers"][0]["scores"]["kills"], json!(4));
+    assert_eq!(compact["gameData"]["gameTime"], json!(12.5));
+    assert_eq!(compact["events"]["Events"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn poller_ignores_loading_error_and_survives_brief_hitch() {
+    use axum::{routing::get, Json, Router};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    let req_count = Arc::new(AtomicUsize::new(0));
+    let count_clone = Arc::clone(&req_count);
+    let app = Router::new().route(
+        "/liveclientdata/allgamedata",
+        get(move || {
+            let n = count_clone.fetch_add(1, Ordering::SeqCst);
+            async move {
+                if n == 0 {
+                    (
+                        axum::http::StatusCode::OK,
+                        Json(json!({
+                            "activePlayer": { "error": "Spectator mode doesn't currently support this feature" },
+                            "allPlayers": [],
+                            "events": { "Events": [] },
+                            "gameData": { "gameTime": 0.0 }
+                        })),
+                    )
+                } else if n == 1 || n == 2 {
+                    (
+                        axum::http::StatusCode::OK,
+                        Json(json!({
+                            "activePlayer": {
+                                "riotId": "JNR#EUW",
+                                "championStats": { "currentHealth": 650.0, "maxHealth": 650.0 }
+                            },
+                            "allPlayers": [{
+                                "championName": "Jhin",
+                                "riotId": "JNR#EUW",
+                                "scores": { "kills": 0, "deaths": 0, "assists": 0 }
+                            }],
+                            "events": { "Events": [{ "EventID": 0, "EventName": "GameStart", "EventTime": 0.0 }] },
+                            "gameData": { "gameTime": 1.0 }
+                        })),
+                    )
+                } else if n == 3 || n == 4 {
+                    (
+                        axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                        Json(json!({ "error": "hitch" })),
+                    )
+                } else {
+                    (
+                        axum::http::StatusCode::OK,
+                        Json(json!({
+                            "activePlayer": {
+                                "riotId": "JNR#EUW",
+                                "championStats": { "currentHealth": 640.0, "maxHealth": 650.0 }
+                            },
+                            "allPlayers": [{
+                                "championName": "Jhin",
+                                "riotId": "JNR#EUW",
+                                "scores": { "kills": 1, "deaths": 0, "assists": 0 }
+                            }],
+                            "events": { "Events": [{ "EventID": 0, "EventName": "GameStart", "EventTime": 0.0 }] },
+                            "gameData": { "gameTime": 4.0 }
+                        })),
+                    )
+                }
+            }
+        }),
+    );
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind test server");
+    let port = listener.local_addr().unwrap().port();
+    let server_task = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let (tx, mut rx) = mpsc::channel::<RiotLifecycleEvent>(64);
+    let mut poller = RiotPoller::new(
+        format!("http://127.0.0.1:{port}"),
+        Duration::from_millis(20),
+        tx,
+        None,
+    )
+    .expect("create poller");
+
+    for _ in 0..6 {
+        poller.poll_once().await.expect("poll_once");
+    }
+
+    let mut events = Vec::new();
+    while let Ok(evt) = rx.try_recv() {
+        events.push(evt);
+    }
+
+    let started: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            RiotLifecycleEvent::MatchStarted { champion_name, .. } => Some(champion_name.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(started, vec!["Jhin"], "loading error tick must not emit MatchStarted");
+    assert!(
+        !events.iter().any(|e| matches!(e, RiotLifecycleEvent::MatchEnded { .. })),
+        "brief 2-tick hitch must not emit MatchEnded"
+    );
+
+    server_task.abort();
 }

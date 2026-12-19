@@ -6,9 +6,10 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 
-const DEFAULT_SNAPSHOT_INTERVAL: Duration = Duration::from_millis(500);
+const DEFAULT_SNAPSHOT_INTERVAL: Duration = Duration::from_secs(2);
+const MAX_EXISTING_LOG_BYTES: u64 = 10 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FlightFrame {
@@ -42,9 +43,14 @@ impl FlightRecorder {
             }
         }
 
+        let truncate_existing = fs::metadata(&resolved_path)
+            .map(|m| m.len() > MAX_EXISTING_LOG_BYTES)
+            .unwrap_or(false);
         let file = OpenOptions::new()
             .create(true)
-            .append(true)
+            .write(true)
+            .truncate(truncate_existing)
+            .append(!truncate_existing)
             .open(&resolved_path)
             .with_context(|| {
                 format!(
@@ -82,7 +88,7 @@ impl FlightRecorder {
         let frame = FlightFrame {
             recorded_at_ms: Utc::now().timestamp_millis(),
             game_time_sec,
-            payload: payload.clone(),
+            payload: compact_flight_payload(payload),
         };
         self.append_frame(&frame)?;
         Ok(true)
@@ -128,4 +134,79 @@ impl FlightRecorder {
 
         Ok(frames)
     }
+}
+
+/// Strips large static fields (items, runes, abilities) from Riot `allgamedata` JSON
+/// while keeping everything needed for replay, kill/clutch detection, skin sync, and chapters.
+pub fn compact_flight_payload(payload: &Value) -> Value {
+    let mut active_obj = serde_json::Map::new();
+    if let Some(ap) = payload.get("activePlayer").and_then(Value::as_object) {
+        for key in ["summonerName", "riotId", "riotIdGameName", "error"] {
+            if let Some(v) = ap.get(key) {
+                active_obj.insert(key.to_string(), v.clone());
+            }
+        }
+        if let Some(cs) = ap.get("championStats").and_then(Value::as_object) {
+            let mut cs_out = serde_json::Map::new();
+            for key in ["currentHealth", "maxHealth"] {
+                if let Some(v) = cs.get(key) {
+                    cs_out.insert(key.to_string(), v.clone());
+                }
+            }
+            active_obj.insert("championStats".to_string(), Value::Object(cs_out));
+        }
+    }
+
+    let players_out: Vec<Value> = payload
+        .get("allPlayers")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_object)
+                .map(|p| {
+                    let mut p_out = serde_json::Map::new();
+                    for key in [
+                        "championName",
+                        "skinID",
+                        "skinName",
+                        "rawSkinName",
+                        "summonerName",
+                        "riotId",
+                        "riotIdGameName",
+                    ] {
+                        if let Some(v) = p.get(key) {
+                            p_out.insert(key.to_string(), v.clone());
+                        }
+                    }
+                    if let Some(scores) = p.get("scores").and_then(Value::as_object) {
+                        let mut s_out = serde_json::Map::new();
+                        for key in ["kills", "deaths", "assists"] {
+                            if let Some(v) = scores.get(key) {
+                                s_out.insert(key.to_string(), v.clone());
+                            }
+                        }
+                        p_out.insert("scores".to_string(), Value::Object(s_out));
+                    }
+                    Value::Object(p_out)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let game_time = payload
+        .get("gameData")
+        .and_then(|g| g.get("gameTime"))
+        .cloned()
+        .unwrap_or_else(|| json!(0.0));
+    let events = payload
+        .get("events")
+        .cloned()
+        .unwrap_or_else(|| json!({ "Events": [] }));
+
+    json!({
+        "activePlayer": Value::Object(active_obj),
+        "allPlayers": players_out,
+        "events": events,
+        "gameData": { "gameTime": game_time },
+    })
 }

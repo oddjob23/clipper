@@ -16,6 +16,13 @@ use tracing::{debug, info, warn};
 /// Default OBS input name used for the Jhin Clipper browser source overlay.
 pub const JIN_OVERLAY_INPUT_NAME: &str = "Jhin Clipper Overlay";
 
+/// Result of attempting to start or adopt an active OBS match recording.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RecordingStartOutcome {
+    pub adopted_existing: bool,
+    pub initial_offset_sec: f64,
+}
+
 /// Default timeout to wait for OBS to flush and release a newly stopped recording file.
 const DEFAULT_RECORDING_READY_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -138,6 +145,61 @@ impl ObsController {
             .with_context(|| format!("failed to set OBS scene transition to '{transition_name}'"))?;
         debug!(%transition_name, "updated OBS current scene transition");
         Ok(())
+    }
+
+    /// Starts recording a match, adopting an already-active manual recording when standard
+    /// recording is enabled, and retrying briefly if OBS is still finalizing a prior recording.
+    pub async fn start_or_adopt_match_recording(
+        &self,
+        use_source_record: bool,
+        filter_name: Option<&str>,
+    ) -> Result<RecordingStartOutcome> {
+        if !use_source_record {
+            let status = self
+                .client
+                .recording()
+                .status()
+                .await
+                .context("failed to query OBS recording status before match start")?;
+            if status.active {
+                let offset = status.duration.as_seconds_f64().max(0.0);
+                info!(initial_offset_sec = offset, "adopting pre-existing manual OBS recording");
+                return Ok(RecordingStartOutcome {
+                    adopted_existing: true,
+                    initial_offset_sec: offset,
+                });
+            }
+        }
+
+        let delays_ms = [500_u64, 1000_u64];
+        let mut last_err = None;
+        for attempt in 0..=delays_ms.len() {
+            match self.start_match_recording(use_source_record, filter_name).await {
+                Ok(()) => {
+                    return Ok(RecordingStartOutcome {
+                        adopted_existing: false,
+                        initial_offset_sec: 0.0,
+                    });
+                }
+                Err(err) => {
+                    let msg = format!("{err:#}").to_ascii_lowercase();
+                    let retryable = msg.contains("outputrunning")
+                        || msg.contains("outputactive")
+                        || msg.contains("already active")
+                        || msg.contains("already running")
+                        || msg.contains("busy");
+                    last_err = Some(err);
+                    if !retryable || attempt >= delays_ms.len() {
+                        break;
+                    }
+                    let delay = delays_ms[attempt];
+                    warn!(attempt = attempt + 1, delay_ms = delay, "OBS recording busy/finalizing; retrying StartRecord");
+                    tokio::time::sleep(Duration::from_millis(delay)).await;
+                }
+            }
+        }
+
+        Err(last_err.unwrap_or_else(|| anyhow::anyhow!("failed to start OBS recording")))
     }
 
     /// Starts recording a match, either via standard `StartRecord` or the `source-record` plugin.

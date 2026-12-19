@@ -188,9 +188,33 @@ impl VisionAnalyzer {
         let mut raw_centroids: Vec<Option<f64>> = Vec::with_capacity(frames.len());
         let mut any_found = false;
 
-        for frame in &frames {
-            let mut bin_counts = vec![0usize; num_bins];
-            let mut bin_x_sums = vec![0usize; num_bins];
+        let peak_centroid = |counts: &[usize], x_sums: &[usize]| -> Option<f64> {
+            let peak_bin = counts
+                .iter()
+                .enumerate()
+                .max_by_key(|&(_, count)| count)
+                .map(|(idx, _)| idx)
+                .unwrap_or(0);
+            let lo = peak_bin.saturating_sub(3);
+            let hi = (peak_bin + 3).min(num_bins - 1);
+            let mut cluster_count = 0usize;
+            let mut cluster_x_sum = 0usize;
+            for b in lo..=hi {
+                cluster_count += counts[b];
+                cluster_x_sum += x_sums[b];
+            }
+            if cluster_count >= 4 {
+                Some((cluster_x_sum as f64) / (cluster_count as f64 * w as f64))
+            } else {
+                None
+            }
+        };
+
+        for (frame_idx, frame) in frames.iter().enumerate() {
+            let mut self_counts = vec![0usize; num_bins];
+            let mut self_x_sums = vec![0usize; num_bins];
+            let mut enemy_counts = vec![0usize; num_bins];
+            let mut enemy_x_sums = vec![0usize; num_bins];
 
             for y in y0..y1 {
                 for x in 0..w {
@@ -202,34 +226,38 @@ impl VisionAnalyzer {
                     let is_self_green =
                         g > 180 && (g as f64) > (r as f64) * 1.4 && (g as f64) > (b as f64) * 1.4;
                     let is_gold_cb = r > 200 && g > 165 && b < 95;
+                    let is_enemy_red = r > 175
+                        && (r as f64) > (g as f64) * 1.8
+                        && (r as f64) > (b as f64) * 1.8
+                        && g < 95
+                        && b < 95;
 
+                    let bin = x / BIN_W;
                     if is_self_green || is_gold_cb {
-                        let bin = x / BIN_W;
-                        bin_counts[bin] += 1;
-                        bin_x_sums[bin] += x;
+                        self_counts[bin] += 1;
+                        self_x_sums[bin] += x;
+                    } else if is_enemy_red {
+                        enemy_counts[bin] += 1;
+                        enemy_x_sums[bin] += x;
                     }
                 }
             }
 
-            let peak_bin = bin_counts
-                .iter()
-                .enumerate()
-                .max_by_key(|&(_, count)| count)
-                .map(|(idx, _)| idx)
-                .unwrap_or(0);
+            let self_cx = peak_centroid(&self_counts, &self_x_sums);
+            let enemy_cx = peak_centroid(&enemy_counts, &enemy_x_sums);
+            let target_cx = match (self_cx, enemy_cx) {
+                (Some(s), Some(e)) => {
+                    let time_from_end = (frame_dur - (frame_idx as f64 / VISION_FPS)).max(0.0);
+                    let enemy_weight = if time_from_end <= 2.5 { 0.65 } else { 0.45 };
+                    Some(s * (1.0 - enemy_weight) + e * enemy_weight)
+                }
+                (None, Some(e)) => Some(e),
+                (Some(s), None) => Some(s),
+                (None, None) => None,
+            };
 
-            let lo = peak_bin.saturating_sub(3);
-            let hi = (peak_bin + 3).min(num_bins - 1);
-            let mut cluster_count = 0usize;
-            let mut cluster_x_sum = 0usize;
-            for b in lo..=hi {
-                cluster_count += bin_counts[b];
-                cluster_x_sum += bin_x_sums[b];
-            }
-
-            if cluster_count >= 4 {
+            if let Some(cx) = target_cx {
                 any_found = true;
-                let cx = (cluster_x_sum as f64) / (cluster_count as f64 * w as f64);
                 raw_centroids.push(Some(cx));
             } else {
                 raw_centroids.push(None);
@@ -265,7 +293,7 @@ impl VisionAnalyzer {
             smoothed[i] = alpha * fwd[i] + (1.0 - alpha) * smoothed[i + 1];
         }
         for v in &mut smoothed {
-            *v = v.clamp(0.25, 0.75);
+            *v = v.clamp(0.18, 0.82);
         }
 
         let total_dur = if frame_dur > 0.0 {
