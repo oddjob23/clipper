@@ -70,6 +70,7 @@ export function ObsOverlaysView({
   const [obsHost, setObsHost] = useState(settings.obs_host);
   const [obsPort, setObsPort] = useState(settings.obs_port);
   const [obsPassword, setObsPassword] = useState(settings.obs_password ?? "");
+  const [showObsPassword, setShowObsPassword] = useState(false);
   const [useSourceRecord, setUseSourceRecord] = useState(
     settings.use_source_record
   );
@@ -578,7 +579,7 @@ export function ObsOverlaysView({
               </span>
             </div>
 
-            <div className="mt-4">
+            <div className="mt-4 space-y-3">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="sm:col-span-2">
                   <label
@@ -610,6 +611,48 @@ export function ObsOverlaysView({
                     onChange={(e) => setObsPort(Number(e.target.value))}
                     className="text-input tabular-nums mt-1.5 font-mono text-[12px]"
                   />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="obs-password-input"
+                  className="block text-[12px] font-medium text-ink-muted"
+                >
+                  WebSocket Password
+                </label>
+                <div className="mt-1.5 flex items-center gap-2">
+                  <input
+                    id="obs-password-input"
+                    type={showObsPassword ? "text" : "password"}
+                    value={obsPassword}
+                    onChange={(e) => setObsPassword(e.target.value)}
+                    placeholder="From OBS Tools → WebSocket Server Settings"
+                    className="text-input flex-1 text-[12px]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowObsPassword((prev) => !prev)}
+                    aria-label={
+                      showObsPassword
+                        ? "Hide OBS WebSocket password"
+                        : "Show OBS WebSocket password"
+                    }
+                    className="button-secondary min-h-9 shrink-0 whitespace-nowrap px-2.5 text-[12px]"
+                  >
+                    {showObsPassword ? (
+                      <EyeOff
+                        className="h-3.5 w-3.5 shrink-0 text-ink-subtle"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Eye
+                        className="h-3.5 w-3.5 shrink-0 text-ink-subtle"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span>{showObsPassword ? "Hide" : "Show"}</span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -1023,40 +1066,21 @@ export function ObsOverlaysView({
             </summary>
 
             <div className="mt-4 space-y-4 border-t border-hairline pt-4">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="obs-password-input"
-                    className="block text-[12px] font-medium text-ink-muted"
-                  >
-                    WebSocket Password
-                  </label>
-                  <input
-                    id="obs-password-input"
-                    type="password"
-                    value={obsPassword}
-                    onChange={(e) => setObsPassword(e.target.value)}
-                    placeholder="Optional"
-                    className="text-input mt-1.5"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="obs-scene-input"
-                    className="block text-[12px] font-medium text-ink-muted"
-                  >
-                    Target Scene (optional)
-                  </label>
-                  <input
-                    id="obs-scene-input"
-                    type="text"
-                    value={targetScene}
-                    onChange={(e) => setTargetScene(e.target.value)}
-                    placeholder="Active scene"
-                    className="text-input mt-1.5"
-                  />
-                </div>
+              <div>
+                <label
+                  htmlFor="obs-scene-input"
+                  className="block text-[12px] font-medium text-ink-muted"
+                >
+                  Target Scene (optional)
+                </label>
+                <input
+                  id="obs-scene-input"
+                  type="text"
+                  value={targetScene}
+                  onChange={(e) => setTargetScene(e.target.value)}
+                  placeholder="Active scene"
+                  className="text-input mt-1.5"
+                />
               </div>
 
               <div className="linear-card-elevated space-y-3 p-3.5">

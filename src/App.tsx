@@ -227,6 +227,12 @@ export function App() {
         void refreshDashboard();
       } else if (eventName === "tracks:updated") {
         void refreshTracks();
+      } else if (
+        eventName === "studio:notice" &&
+        typeof payload === "string" &&
+        payload.trim()
+      ) {
+        notify(payload);
       }
     }).then((fn) => {
       unlisten = fn;

@@ -54,7 +54,8 @@ impl Default for RenderShortOptions {
 pub struct MediaRenderer;
 
 impl MediaRenderer {
-    /// Extracts a frame-accurate raw slice `[start_sec, start_sec + duration_sec]` into `out_path`.
+    /// Extracts a raw slice `[start_sec, start_sec + duration_sec]` into `out_path`,
+    /// preferring lossless fast `-c copy` before falling back to a bitrate-capped re-encode.
     pub async fn extract_raw_slice(
         sidecar: &FfmpegSidecar,
         match_video: &Path,
@@ -67,9 +68,44 @@ impl MediaRenderer {
         }
         ensure_parent_dir(out_path).await?;
         let probe = sidecar.probe_media(match_video).await?;
-        let encoder = sidecar.detect_best_h264_encoder().await;
-
         let start = start_sec.max(0.0);
+
+        let mut copy_args: Vec<OsString> = vec![
+            "-y".into(),
+            "-ss".into(),
+            format!("{start:.3}").into(),
+            "-i".into(),
+            match_video.as_os_str().to_os_string(),
+            "-t".into(),
+            format!("{duration_sec:.3}").into(),
+            "-map".into(),
+            "0:v:0".into(),
+        ];
+        if probe.has_audio {
+            copy_args.extend(["-map".into(), "0:a?".into()]);
+        } else {
+            copy_args.push("-an".into());
+        }
+        copy_args.extend([
+            "-c".into(),
+            "copy".into(),
+            "-avoid_negative_ts".into(),
+            "make_zero".into(),
+            "-movflags".into(),
+            "+faststart".into(),
+            out_path.as_os_str().to_os_string(),
+        ]);
+
+        if sidecar.run_ffmpeg(copy_args).await.is_ok() {
+            if let Ok(out_info) = sidecar.probe_media(out_path).await {
+                let min_expected = (duration_sec * 0.5).max(0.4);
+                if out_info.width > 0 && out_info.height > 0 && out_info.duration_sec >= min_expected {
+                    return Ok(());
+                }
+            }
+        }
+
+        let encoder = sidecar.detect_best_h264_encoder().await;
         let mut args: Vec<OsString> = vec![
             "-y".into(),
             "-ss".into(),
@@ -84,8 +120,16 @@ impl MediaRenderer {
         for q in encoder_quality_args(&encoder) {
             args.push((*q).into());
         }
-        args.extend(["-map".into(), "0:v:0".into()]);
-        args.extend(["-pix_fmt".into(), "yuv420p".into()]);
+        args.extend([
+            "-maxrate".into(),
+            "8M".into(),
+            "-bufsize".into(),
+            "16M".into(),
+            "-map".into(),
+            "0:v:0".into(),
+            "-pix_fmt".into(),
+            "yuv420p".into(),
+        ]);
         if probe.has_audio {
             args.extend([
                 "-map".into(),
@@ -269,30 +313,34 @@ impl MediaRenderer {
                 let target = ((probe.height as f64) * (9.0 / 16.0)).round() as u32;
                 (target & !1).min(iw & !1).max(2)
             }
+            EditTemplate::WideStage => {
+                // Full 16:9 battlefield width over blurred 9:16 backdrop.
+                (iw & !1).max(2)
+            }
             EditTemplate::SniperPunch => {
-                // Tall sniper framing (~72% height aspect ratio, ~1080x1500) + vignette punch.
-                if (iw as f64) <= (probe.height as f64) * 0.76 {
+                // Wide sniper framing (~100% height aspect ratio) + vignette punch.
+                if (iw as f64) <= (probe.height as f64) * 1.03 {
                     (iw & !1).max(2)
                 } else {
-                    let target = ((probe.height as f64) * 0.72).round() as u32;
+                    let target = ((probe.height as f64) * 1.00).round() as u32;
                     (target & !1).min(iw & !1).max(2)
                 }
             }
             EditTemplate::ClutchImpact => {
-                // Focused duel framing (~82% height aspect ratio) + final-beat slow-mo.
-                if (iw as f64) <= (probe.height as f64) * 0.85 {
+                // Wide duel framing (~105% height aspect ratio) + final-beat slow-mo.
+                if (iw as f64) <= (probe.height as f64) * 1.08 {
                     (iw & !1).max(2)
                 } else {
-                    let target = ((probe.height as f64) * 0.82).round() as u32;
+                    let target = ((probe.height as f64) * 1.05).round() as u32;
                     (target & !1).min(iw & !1).max(2)
                 }
             }
             EditTemplate::JnrSignature => {
-                // Signature 1080x1228 center stage over blurred backdrop preserving full HUD.
-                if (iw as f64) <= (probe.height as f64) * 0.90 {
+                // Wide center stage (~115% height aspect ratio) over blurred backdrop.
+                if (iw as f64) <= (probe.height as f64) * 1.18 {
                     (iw & !1).max(2)
                 } else {
-                    let target = ((probe.height as f64) * 0.88).round() as u32;
+                    let target = ((probe.height as f64) * 1.15).round() as u32;
                     (target & !1).min(iw & !1).max(2)
                 }
             }
@@ -308,11 +356,7 @@ impl MediaRenderer {
             })
             .collect();
 
-        let use_center_lock =
-            (opts.is_curtain_call && template != EditTemplate::CleanVertical)
-                || template == EditTemplate::SniperPunch
-                || shifted_kfs.is_empty()
-                || crop_w >= iw;
+        let use_center_lock = shifted_kfs.is_empty() || crop_w >= iw;
         let crop_x_expr = if use_center_lock {
             "(iw-ow)/2".to_string()
         } else {
@@ -377,6 +421,7 @@ impl MediaRenderer {
 
         let v_grade = match template {
             EditTemplate::JnrSignature => "eq=contrast=1.06:saturation=1.12",
+            EditTemplate::WideStage => "eq=contrast=1.05:saturation=1.10",
             EditTemplate::SniperPunch => "eq=contrast=1.09:saturation=1.16,vignette=PI/6",
             EditTemplate::ClutchImpact => "eq=contrast=1.08:saturation=1.14,vignette=PI/5",
             EditTemplate::CleanVertical => "eq=contrast=1.05:saturation=1.10",

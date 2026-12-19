@@ -19,8 +19,9 @@ const CLUTCH_LOOKBACK_SEC: f64 = 10.0;
 const CLUTCH_HP_THRESHOLD: f64 = 0.20;
 const DEFAULT_PRE_ROLL_SEC: f64 = 10.0;
 const DEFAULT_POST_ROLL_SEC: f64 = 2.0;
-const REQUEST_TIMEOUT_MS: u64 = 800;
-const OFFLINE_ERROR_THRESHOLD: u32 = 2;
+const REQUEST_TIMEOUT_MS: u64 = 2500;
+const DEFAULT_OFFLINE_TIMEOUT: Duration = Duration::from_secs(12);
+const MIN_OFFLINE_ERRORS: u32 = 3;
 
 #[derive(Debug, Error)]
 pub enum RiotPollerError {
@@ -148,6 +149,8 @@ pub struct RiotPoller {
     last_hp_pct: Option<f64>,
     last_game_time_sec: f64,
     consecutive_errors: u32,
+    offline_since: Option<Instant>,
+    offline_timeout: Duration,
 }
 
 impl RiotPoller {
@@ -187,7 +190,14 @@ impl RiotPoller {
             last_hp_pct: None,
             last_game_time_sec: 0.0,
             consecutive_errors: 0,
+            offline_since: None,
+            offline_timeout: DEFAULT_OFFLINE_TIMEOUT,
         })
+    }
+
+    pub fn with_offline_timeout(mut self, timeout: Duration) -> Self {
+        self.offline_timeout = timeout;
+        self
     }
 
     pub fn manual_bookmark_handle(&self) -> ManualBookmarkHandle {
@@ -272,15 +282,17 @@ impl RiotPoller {
         };
 
         self.consecutive_errors = 0;
+        self.offline_since = None;
         self.process_payload(payload).await
     }
 
-    async fn handle_poll_failure(&mut self, is_connect_error: bool) -> Result<()> {
+    async fn handle_poll_failure(&mut self, _is_connect_error: bool) -> Result<()> {
         self.consecutive_errors = self.consecutive_errors.saturating_add(1);
+        let first_err_at = *self.offline_since.get_or_insert_with(Instant::now);
+        let sustained_offline = self.consecutive_errors >= MIN_OFFLINE_ERRORS
+            && first_err_at.elapsed() >= self.offline_timeout;
 
-        if self.phase == MatchPhase::Active
-            && (is_connect_error || self.consecutive_errors >= OFFLINE_ERROR_THRESHOLD)
-        {
+        if self.phase == MatchPhase::Active && sustained_offline {
             if let Some(match_id) = self.current_match_id.take() {
                 self.emit(RiotLifecycleEvent::MatchEnded {
                     match_id,
@@ -289,9 +301,7 @@ impl RiotPoller {
                 .await?;
             }
             self.reset_match_state(MatchPhase::Idle);
-        } else if self.phase == MatchPhase::Ended
-            && (is_connect_error || self.consecutive_errors >= OFFLINE_ERROR_THRESHOLD)
-        {
+        } else if self.phase == MatchPhase::Ended && sustained_offline {
             self.reset_match_state(MatchPhase::Idle);
         }
 
@@ -314,7 +324,19 @@ impl RiotPoller {
             return Ok(());
         }
 
+        if let Some(ref err_msg) = data.active_player.error {
+            debug!(error = %err_msg, game_time, "ignoring transient activePlayer.error during loading");
+            return Ok(());
+        }
+
         let active_info = resolve_active_player(&data);
+        if self.phase == MatchPhase::Idle
+            && active_info.champion_name == "Unknown"
+            && data.all_players.is_empty()
+        {
+            debug!(game_time, "waiting for player roster before emitting MatchStarted");
+            return Ok(());
+        }
         let events = &data.events.events;
         let has_new_events = events
             .iter()
@@ -607,6 +629,7 @@ impl RiotPoller {
         self.last_stats = None;
         self.last_hp_pct = None;
         self.consecutive_errors = 0;
+        self.offline_since = None;
 
         if let Ok(mut ctx) = self.shared.lock() {
             ctx.match_id = None;
@@ -639,6 +662,8 @@ struct AllGameData {
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ActivePlayerData {
+    #[serde(default)]
+    error: Option<String>,
     #[serde(default)]
     summoner_name: Option<String>,
     #[serde(default)]

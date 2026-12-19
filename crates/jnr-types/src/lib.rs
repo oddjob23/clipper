@@ -153,6 +153,7 @@ pub struct ProxyMediaResult {
 pub enum EditTemplate {
     #[default]
     JnrSignature,
+    WideStage,
     SniperPunch,
     ClutchImpact,
     CleanVertical,

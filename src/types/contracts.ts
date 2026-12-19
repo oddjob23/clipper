@@ -95,6 +95,7 @@ export interface ProxyMediaResult {
 
 export type EditTemplate =
   | "jnr_signature"
+  | "wide_stage"
   | "sniper_punch"
   | "clutch_impact"
   | "clean_vertical";

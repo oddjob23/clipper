@@ -117,14 +117,69 @@ impl StudioCoordinator {
     }
 
     pub fn start_background_tasks(self: &Arc<Self>) {
+        // OBS WebSocket health monitor + auto-reconnect loop (Issue #5).
+        let obs_this = Arc::clone(self);
+        tokio::spawn(async move {
+            let mut backoff_sec = 5_u64;
+            loop {
+                let obs_opt = obs_this.obs.lock().await.clone();
+                if let Some(obs) = obs_opt {
+                    match tokio::time::timeout(Duration::from_secs(3), obs.status()).await {
+                        Ok(Ok(status)) => {
+                            backoff_sec = 5;
+                            let changed = {
+                                let cur = obs_this.overlay.current_state();
+                                !cur.obs_connected || cur.obs_recording != status.recording
+                            };
+                            if changed {
+                                obs_this.overlay.update_state(|st| {
+                                    st.obs_connected = true;
+                                    st.obs_recording = status.recording;
+                                });
+                                obs_this.emit_overlay_and_dashboard();
+                            }
+                        }
+                        Ok(Err(err)) => {
+                            warn!("OBS WebSocket connection lost ({err:#}); will auto-reconnect");
+                            *obs_this.obs.lock().await = None;
+                            obs_this.overlay.update_state(|st| {
+                                st.obs_connected = false;
+                                st.obs_recording = false;
+                            });
+                            obs_this.emit_overlay_and_dashboard();
+                        }
+                        Err(_) => {
+                            warn!("OBS WebSocket status check timed out; dropping stale handle");
+                            *obs_this.obs.lock().await = None;
+                            obs_this.overlay.update_state(|st| {
+                                st.obs_connected = false;
+                                st.obs_recording = false;
+                            });
+                            obs_this.emit_overlay_and_dashboard();
+                        }
+                    }
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                } else {
+                    if let Ok(status) = obs_this.connect_obs().await {
+                        if status.connected {
+                            info!("OBS WebSocket auto-reconnected");
+                            backoff_sec = 5;
+                            tokio::time::sleep(Duration::from_secs(5)).await;
+                            continue;
+                        }
+                    }
+                    tokio::time::sleep(Duration::from_secs(backoff_sec)).await;
+                    backoff_sec = (backoff_sec + 5).min(15);
+                }
+            }
+        });
+
         let this = Arc::clone(self);
         tokio::spawn(async move {
             let settings = match this.db.get_settings() {
                 Ok(s) => s,
                 Err(_) => AppSettings::default(),
             };
-            // Best-effort initial OBS check.
-            let _ = this.connect_obs().await;
 
             // Live Riot polling loop (auto-reconnects whenever League opens).
             let flight_path = this.library_dir.join("flights").join("live_latest.jsonl");
@@ -142,6 +197,8 @@ impl StudioCoordinator {
                 let _poller_handle = poller.spawn();
                 let mut active_match_id: Option<String> = None;
                 let mut active_candidates: Vec<CandidateEvent> = Vec::new();
+                let mut adopted_manual_recording = false;
+                let mut recording_initial_offset_sec = 0.0_f64;
 
                 while let Some(ev) = rx.recv().await {
                     match ev {
@@ -154,6 +211,8 @@ impl StudioCoordinator {
                         } => {
                             active_match_id = Some(match_id.clone());
                             active_candidates.clear();
+                            adopted_manual_recording = false;
+                            recording_initial_offset_sec = 0.0;
                             let detected_theme = resolve_overlay_skin_theme(
                                 &champion_name,
                                 skin_id,
@@ -164,20 +223,44 @@ impl StudioCoordinator {
                             *this.last_flight_log_path.lock() = Some(log_str.clone());
                             let _ = this.db.record_match_start(&match_id, Some(&log_str));
                             let mut obs_recording = false;
-                            if let Some(obs) = this.obs.lock().await.as_ref() {
-                                let cur_settings = this.db.get_settings().unwrap_or_default();
-                                if obs
-                                    .start_match_recording(
+                            let cur_settings = this.db.get_settings().unwrap_or_default();
+                            let obs_opt = this.obs.lock().await.clone();
+                            if let Some(obs) = obs_opt {
+                                match obs
+                                    .start_or_adopt_match_recording(
                                         cur_settings.use_source_record,
                                         cur_settings.source_record_filter_name.as_deref(),
                                     )
                                     .await
-                                    .is_ok()
                                 {
-                                    obs_recording = true;
+                                    Ok(outcome) => {
+                                        obs_recording = true;
+                                        if outcome.adopted_existing {
+                                            adopted_manual_recording = true;
+                                            recording_initial_offset_sec =
+                                                outcome.initial_offset_sec;
+                                            this.emit_event(
+                                                "studio:notice",
+                                                &"OBS was already recording manually — Clipper will add chapter markers without stopping it. Leave OBS idle before a match for automatic clip slicing.".to_string(),
+                                            );
+                                        }
+                                    }
+                                    Err(err) => {
+                                        let msg = format!(
+                                            "OBS failed to start match recording: {err:#}"
+                                        );
+                                        warn!("{msg}");
+                                        this.emit_event("studio:notice", &msg);
+                                        if obs.status().await.is_err() {
+                                            *this.obs.lock().await = None;
+                                            this.overlay.update_state(|st| {
+                                                st.obs_connected = false;
+                                                st.obs_recording = false;
+                                            });
+                                        }
+                                    }
                                 }
                             }
-                            let cur_settings = this.db.get_settings().unwrap_or_default();
                             if detected_theme != OverlaySkinTheme::Default || skin_name.is_some() {
                                 let mut updated_settings = cur_settings.clone();
                                 updated_settings.last_played_skin_theme = detected_theme;
@@ -217,23 +300,54 @@ impl StudioCoordinator {
                             });
                             this.emit_overlay_updated();
                         }
-                        RiotLifecycleEvent::CandidateDetected(candidate) => {
+                        RiotLifecycleEvent::CandidateDetected(mut candidate) => {
+                            if recording_initial_offset_sec > 0.0 {
+                                candidate.recording_offset_sec += recording_initial_offset_sec;
+                            }
+                            if this.overlay.current_state().obs_recording {
+                                if let Some(obs) = this.obs.lock().await.clone() {
+                                    let chapter_label = candidate
+                                        .victim_champion
+                                        .as_deref()
+                                        .map(|c| format!("vs {c}"))
+                                        .unwrap_or_else(|| "Highlight".to_string());
+                                    if let Err(err) =
+                                        obs.add_highlight_chapter(&chapter_label).await
+                                    {
+                                        warn!(%chapter_label, "live OBS CreateRecordChapter failed: {err:#}");
+                                    }
+                                }
+                            }
                             this.handle_candidate_live_effects(&candidate).await;
                             active_candidates.push(candidate);
                         }
                         RiotLifecycleEvent::MatchEnded { match_id, won } => {
                             let _ = this.db.record_match_end(&match_id, won);
                             let mut recording_path: Option<PathBuf> = None;
-                            if let Some(obs) = this.obs.lock().await.as_ref() {
+                            if adopted_manual_recording {
+                                this.emit_event(
+                                    "studio:notice",
+                                    &"Match ended — your pre-existing manual OBS recording was left running with highlight chapter markers added.".to_string(),
+                                );
+                                adopted_manual_recording = false;
+                                recording_initial_offset_sec = 0.0;
+                            } else if let Some(obs) = this.obs.lock().await.clone() {
                                 let cur_settings = this.db.get_settings().unwrap_or_default();
-                                if let Ok(p) = obs
+                                match obs
                                     .stop_match_recording(
                                         cur_settings.use_source_record,
                                         cur_settings.source_record_filter_name.as_deref(),
                                     )
                                     .await
                                 {
-                                    recording_path = p;
+                                    Ok(p) => recording_path = p,
+                                    Err(err) => {
+                                        let msg = format!(
+                                            "OBS failed to stop match recording: {err:#}"
+                                        );
+                                        warn!("{msg}");
+                                        this.emit_event("studio:notice", &msg);
+                                    }
                                 }
                             }
                             this.overlay.update_state(|st| {
@@ -2310,11 +2424,8 @@ impl StudioCoordinator {
                 new_curtain_calls += 1;
             }
 
-            let pan_keyframes = if cc_analysis.is_curtain_call {
-                Vec::new()
-            } else {
-                VisionAnalyzer::compute_jhin_pan_keyframes(&self.sidecar, &raw_path).await?
-            };
+            let pan_keyframes =
+                VisionAnalyzer::compute_jhin_pan_keyframes(&self.sidecar, &raw_path).await?;
 
             let music_path = self.pick_music_path(&tags)?;
             let edit_template = recommend_template_for_tags(&tags, ev.min_hp_pct_window);
