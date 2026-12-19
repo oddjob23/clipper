@@ -98,8 +98,10 @@ impl MediaRenderer {
 
         if sidecar.run_ffmpeg(copy_args).await.is_ok() {
             if let Ok(out_info) = sidecar.probe_media(out_path).await {
-                let min_expected = (duration_sec * 0.5).max(0.4);
-                if out_info.width > 0 && out_info.height > 0 && out_info.duration_sec >= min_expected {
+                if out_info.width > 0
+                    && out_info.height > 0
+                    && (out_info.duration_sec - duration_sec).abs() <= 0.5
+                {
                     return Ok(());
                 }
             }
@@ -121,6 +123,8 @@ impl MediaRenderer {
             args.push((*q).into());
         }
         args.extend([
+            "-b:v".into(),
+            "6M".into(),
             "-maxrate".into(),
             "8M".into(),
             "-bufsize".into(),
