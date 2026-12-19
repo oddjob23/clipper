@@ -21,7 +21,7 @@ const DEFAULT_PRE_ROLL_SEC: f64 = 10.0;
 const DEFAULT_POST_ROLL_SEC: f64 = 2.0;
 const REQUEST_TIMEOUT_MS: u64 = 2500;
 const DEFAULT_OFFLINE_TIMEOUT: Duration = Duration::from_secs(12);
-const MIN_OFFLINE_ERRORS: u32 = 3;
+const MIN_OFFLINE_ERRORS: u32 = 2;
 
 #[derive(Debug, Error)]
 pub enum RiotPollerError {
@@ -256,11 +256,13 @@ impl RiotPoller {
     }
 
     pub async fn poll_once(&mut self) -> Result<()> {
+        let poll_started = Instant::now();
         let url = format!("{}/liveclientdata/allgamedata", self.base_url);
         let response = match self.client.get(&url).send().await {
             Ok(resp) => resp,
             Err(err) => {
-                self.handle_poll_failure(err.is_connect()).await?;
+                self.handle_poll_failure(err.is_connect(), poll_started)
+                    .await?;
                 return Ok(());
             }
         };
@@ -268,7 +270,7 @@ impl RiotPoller {
         if !response.status().is_success() {
             let status = response.status();
             debug!("Riot endpoint returned non-success status: {status}");
-            self.handle_poll_failure(false).await?;
+            self.handle_poll_failure(false, poll_started).await?;
             return Ok(());
         }
 
@@ -276,7 +278,7 @@ impl RiotPoller {
             Ok(val) => val,
             Err(err) => {
                 debug!("Failed to parse Riot payload JSON: {err}");
-                self.handle_poll_failure(false).await?;
+                self.handle_poll_failure(false, poll_started).await?;
                 return Ok(());
             }
         };
@@ -286,9 +288,13 @@ impl RiotPoller {
         self.process_payload(payload).await
     }
 
-    async fn handle_poll_failure(&mut self, _is_connect_error: bool) -> Result<()> {
+    async fn handle_poll_failure(
+        &mut self,
+        _is_connect_error: bool,
+        failure_started_at: Instant,
+    ) -> Result<()> {
         self.consecutive_errors = self.consecutive_errors.saturating_add(1);
-        let first_err_at = *self.offline_since.get_or_insert_with(Instant::now);
+        let first_err_at = *self.offline_since.get_or_insert(failure_started_at);
         let sustained_offline = self.consecutive_errors >= MIN_OFFLINE_ERRORS
             && first_err_at.elapsed() >= self.offline_timeout;
 

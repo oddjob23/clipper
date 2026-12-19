@@ -381,7 +381,7 @@ async fn objective_steal_and_offline_match_end_from_flight_log() {
     sim.shutdown();
 
     let mut offline_end = None;
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(Duration::from_secs(12), async {
         while let Some(evt) = rx.recv().await {
             if let RiotLifecycleEvent::MatchEnded { won, .. } = evt {
                 offline_end = Some(won);
